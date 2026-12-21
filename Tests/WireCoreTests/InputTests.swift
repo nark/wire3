@@ -285,3 +285,115 @@ final class CompletionTests: XCTestCase {
         XCTAssertNil(complete("/jo"))
     }
 }
+
+final class TabCompletionTests: XCTestCase {
+    private let nicks = ["Ana", "Anatole", "Bip", "Jean Luc", "léa"]
+    private let files = [
+        PathCandidate(name: "Docs", isFolder: true),
+        PathCandidate(name: "Drop Box", isFolder: true),
+        PathCandidate(name: "notes.txt", isFolder: false),
+        PathCandidate(name: "notes-old.txt", isFolder: false),
+        PathCandidate(name: "My File.pdf", isFolder: false),
+        PathCandidate(name: "readme.md", isFolder: false)
+    ]
+
+    private func complete(_ line: String) -> String? {
+        Completion.complete(line: line,
+                            nicks: { prefix in self.nicks.filter { $0.lowercased().hasPrefix(prefix.lowercased()) } },
+                            paths: { prefix in self.files.filter { $0.name.lowercased().hasPrefix(prefix.lowercased()) } })
+    }
+
+    func testACommandNameIsCompletedWithASpace() {
+        XCTAssertEqual(complete("/jo"), "/join ")
+        XCTAssertEqual(complete("/TRA"), "/transfers ")
+        XCTAssertEqual(complete("/next"), "/next ")
+    }
+
+    func testSeveralCommandsCompleteWhatTheyShare() {
+        XCTAssertEqual(complete("/book"), "/bookmark")
+        XCTAssertEqual(complete("/q"), "/qu")
+        XCTAssertNil(complete("/bookmark"), "bookmark and bookmarks: nothing to add")
+        XCTAssertNil(complete("/re"), "read, reply, reconnect share nothing more")
+        XCTAssertNil(complete("/"))
+    }
+
+    func testAShortFormBecomesTheFullName() {
+        XCTAssertEqual(complete("/ls"), "/files ")
+        XCTAssertEqual(complete("/downl"), "/get ")
+        XCTAssertNil(complete("/zz"))
+    }
+
+    func testEveryCommandNameCompletesToItselfOrFurther() {
+        for entry in CommandParser.help {
+            let completed = complete("/" + entry.name)
+            if let completed {
+                XCTAssertEqual(completed, "/" + entry.name + " ", entry.name)
+            } else {
+                // Only a name that begins another one stays as it is.
+                XCTAssertTrue(CommandParser.help.contains { $0.name != entry.name && $0.name.hasPrefix(entry.name) }, entry.name)
+            }
+        }
+    }
+
+    func testTextThatStartsWithTwoSlashesIsNotACommand() {
+        XCTAssertNil(complete("//jo"))
+        XCTAssertEqual(complete("//hello bi"), "//hello Bip ")
+    }
+
+    func testANickArgumentIsCompleted() {
+        XCTAssertEqual(complete("/msg bi"), "/msg Bip ")
+        XCTAssertEqual(complete("/whois lé"), "/whois léa ")
+        XCTAssertEqual(complete("/m an"), "/m Ana")
+        XCTAssertNil(complete("/msg "))
+        XCTAssertNil(complete("/query zz"))
+    }
+
+    func testANickWithSpacesIsQuoted() {
+        XCTAssertEqual(complete("/msg je"), "/msg \"Jean Luc\" ")
+        XCTAssertEqual(complete("/msg \"jean l"), "/msg \"Jean Luc\" ")
+        XCTAssertEqual(CommandParser.parse("/msg \"Jean Luc\" hello"), .command(.message(nick: "Jean Luc", text: "hello")))
+    }
+
+    func testTheTextOfAMessageCompletesNicksAsElsewhere() {
+        XCTAssertEqual(complete("/msg Bip hello lé"), "/msg Bip hello léa ")
+        XCTAssertEqual(complete("/me greets bi"), "/me greets Bip ")
+        XCTAssertEqual(complete("/msg \"Jean Luc\" hi bi"), "/msg \"Jean Luc\" hi Bip ")
+    }
+
+    func testAFileNameIsCompletedAfterAFileCommand() {
+        XCTAssertEqual(complete("/get rea"), "/get readme.md ")
+        XCTAssertEqual(complete("/info READ"), "/info readme.md ")
+        XCTAssertEqual(complete("/download rea"), "/download readme.md ")
+        XCTAssertEqual(complete("/get no"), "/get notes")
+        XCTAssertEqual(complete("/get notes."), "/get notes.txt ")
+        XCTAssertNil(complete("/get zz"))
+        XCTAssertNil(complete("/get "))
+    }
+
+    func testAFolderKeepsTheCursorAfterItsSlash() {
+        XCTAssertEqual(complete("/cd do"), "/cd Docs/")
+        XCTAssertEqual(complete("/ls do"), "/ls Docs/")
+        XCTAssertNil(complete("/cd Docs/re"), "what is inside another folder is not known without asking the server")
+    }
+
+    func testANameWithSpacesIsQuotedWhereQuotesAreUnderstood() {
+        XCTAssertEqual(complete("/get my"), "/get \"My File.pdf\" ")
+        XCTAssertEqual(complete("/get \"my f"), "/get \"My File.pdf\" ")
+        XCTAssertEqual(complete("/cd dr"), "/cd \"Drop Box\" ")
+        XCTAssertEqual(complete("/files dr"), "/files Drop Box ")
+        XCTAssertEqual(CommandParser.parse("/get \"My File.pdf\" "), .command(.get(remote: "My File.pdf", local: nil)))
+        XCTAssertEqual(CommandParser.parse("/cd \"Drop Box\" "), .command(.changeDirectory("Drop Box")))
+        XCTAssertEqual(CommandParser.parse("/files Drop Box "), .command(.files("Drop Box")))
+    }
+
+    func testTheSecondArgumentOfGetIsLeftAlone() {
+        XCTAssertNil(complete("/get \"My File.pdf\" re"))
+        XCTAssertNil(complete("/get readme.md re"))
+    }
+
+    func testOtherCommandsCompleteNothingButNicks() {
+        XCTAssertNil(complete("/join pu"))
+        XCTAssertEqual(complete("/topic welcome bi"), "/topic welcome Bip ")
+        XCTAssertNil(complete("/nosuch bi"))
+    }
+}

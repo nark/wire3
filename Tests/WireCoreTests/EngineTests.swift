@@ -574,6 +574,20 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(harness.engine.nickCompletions(for: ""), ["Ana", "Bip", "me"])
     }
 
+    func testFileCompletionUsesTheFolderShown() {
+        let harness = Harness()
+        harness.connect()
+        XCTAssertEqual(harness.engine.fileCompletions(for: "a"), [], "nothing is listed yet")
+        harness.engine.receive(.fileList(FileEntry(path: "/Docs", kind: .directory, size: 0, itemCount: 2, modified: nil)))
+        harness.engine.receive(.fileList(FileEntry(path: "/Docs old", kind: .uploads, size: 0, itemCount: 0, modified: nil)))
+        harness.engine.receive(.fileList(FileEntry(path: "/notes.txt", kind: .file, size: 12, itemCount: 0, modified: nil)))
+        harness.engine.receive(.fileListDone(path: "/", available: 0))
+        XCTAssertEqual(harness.engine.fileCompletions(for: "DO"),
+                       [PathCandidate(name: "Docs", isFolder: true), PathCandidate(name: "Docs old", isFolder: true)])
+        XCTAssertEqual(harness.engine.fileCompletions(for: "n"), [PathCandidate(name: "notes.txt", isFolder: false)])
+        XCTAssertEqual(harness.engine.fileCompletions(for: "x"), [])
+    }
+
     func testTimeAndDateText() {
         let harness = Harness()
         XCTAssertEqual(harness.engine.timeText(Date(timeIntervalSince1970: 1_700_000_000)), "22:13")

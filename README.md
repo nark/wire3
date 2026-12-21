@@ -192,7 +192,7 @@ There is one view for the server messages, one per chat joined, one per person y
 | `Ctrl-U`, `Ctrl-K` | Erase to the start, to the end of the line |
 | `Ctrl-W`, `Alt-Backspace` | Erase the word before the cursor |
 | `Up`, `Down` | Previous and next line of the history |
-| `Tab` | Complete a nickname |
+| `Tab` | Complete a command, a nickname or a file name |
 | `PgUp`, `PgDn` | Scroll the conversation |
 | `Ctrl-N`, `Ctrl-P` | Next and previous view |
 | `Alt-1` … `Alt-9` | Go to a view by its number |
@@ -200,6 +200,8 @@ There is one view for the server messages, one per chat joined, one per person y
 | `Ctrl-C` | Quit |
 
 Pasted text is entered as one line; its line breaks become spaces.
+
+`Tab` completes what is before the cursor. At the start of a line, `/jo` becomes `/join ` and `/book` becomes `/bookmark` (what `/bookmark` and `/bookmarks` share); a short form is replaced by the full name (`/ls` becomes `/files `). After `/msg`, `/query` and `/whois` it completes a nickname, between quotes when the nickname has spaces. After `/files`, `/cd`, `/info` and `/get` it completes a name of the folder shown in the files view, without asking the server. Anywhere else it completes a nickname of the room shown, followed by `: ` at the start of a line.
 
 ### Commands
 

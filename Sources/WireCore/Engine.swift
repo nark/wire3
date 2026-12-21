@@ -223,6 +223,15 @@ public final class Engine {
         return names.filter { $0.lowercased().hasPrefix(lowered) && seen.insert($0).inserted }
     }
 
+    /// Files and folders of the folder shown whose name begins with `prefix`. Only what was
+    /// already listed is offered: Tab asks nothing to the server.
+    public func fileCompletions(for prefix: String) -> [PathCandidate] {
+        let lowered = prefix.lowercased()
+        return entries
+            .map { PathCandidate(name: Format.lastComponent($0.path), isFolder: $0.kind.isFolder) }
+            .filter { $0.name.lowercased().hasPrefix(lowered) }
+    }
+
     func currentChat() -> UInt32? {
         if case .chat(let id) = current.kind { return id }
         return nil

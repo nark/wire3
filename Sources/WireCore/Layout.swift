@@ -165,8 +165,113 @@ public enum Layout {
     }
 }
 
-/// Completing the word before the cursor with a nick.
+/// A file or a folder offered to complete a path of the server.
+public struct PathCandidate: Equatable {
+    public let name: String
+    public let isFolder: Bool
+
+    public init(name: String, isFolder: Bool) {
+        self.name = name
+        self.isFolder = isFolder
+    }
+}
+
+/// What Tab does: it completes the name of a command, a nick, or the name of a file of the
+/// folder shown, from what is before the cursor.
 public enum Completion {
+    /// Commands whose first argument is a nick, and those whose first argument is a path of the server.
+    static let nickCommands: Set<String> = ["msg", "query", "whois"]
+    static let pathCommands: Set<String> = ["files", "cd", "info", "get"]
+
+    /// The line once completed, or nil when there is nothing to add.
+    /// - `/jo` becomes `/join `; `/book` becomes `/bookmark`, what `/bookmark` and `/bookmarks` share.
+    /// - After `/msg`, `/query` and `/whois` a nick is completed, between quotes if it has spaces.
+    /// - After `/files`, `/cd`, `/info` and `/get` a name of the folder shown is completed.
+    /// - Anywhere else the word that ends the line is completed with a nick.
+    public static func complete(line: String, nicks: (String) -> [String], paths: (String) -> [PathCandidate]) -> String? {
+        guard line.hasPrefix("/"), !line.hasPrefix("//") else { return complete(line: line, candidates: nicks) }
+        guard let space = line.firstIndex(of: " ") else { return completeCommand(line) }
+
+        let name = String(line[line.index(after: line.startIndex)..<space]).lowercased()
+        guard let entry = CommandParser.help(for: name) else { return nil }
+        var argumentStart = space
+        while argumentStart < line.endIndex, line[argumentStart] == " " { argumentStart = line.index(after: argumentStart) }
+        let head = String(line[..<argumentStart])
+        let argument = String(line[argumentStart...])
+
+        if pathCommands.contains(entry.name) {
+            // `/files` takes the rest of the line as it is; the others accept a quoted name.
+            return completePath(head: head, argument: argument, quotes: entry.name != "files", candidates: paths)
+        }
+        if nickCommands.contains(entry.name), !argument.isEmpty, !argument.contains(" ") || argument.hasPrefix("\"") {
+            guard !(argument.hasPrefix("\"") && argument.dropFirst().contains("\"")) else {
+                return complete(line: line, candidates: nicks)
+            }
+            let typed = argument.hasPrefix("\"") ? String(argument.dropFirst()) : argument
+            guard !typed.isEmpty else { return nil }
+            return completeName(head: head, typed: typed, names: nicks(typed), quotes: true, folders: [])
+        }
+        return complete(line: line, candidates: nicks)
+    }
+
+    /// `/na` completed among the names of the commands; their short forms are tried only
+    /// when no name begins that way.
+    static func completeCommand(_ line: String) -> String? {
+        let typed = String(line.dropFirst()).lowercased()
+        guard !typed.isEmpty else { return nil }
+        var matches = CommandParser.help.map { $0.name }.filter { $0.hasPrefix(typed) }
+        if matches.isEmpty {
+            matches = CommandParser.help.filter { entry in entry.aliases.contains { $0.hasPrefix(typed) } }.map { $0.name }
+            // A short form stands for one command only: "/ls" becomes "/files".
+            guard matches.count == 1 else { return nil }
+        }
+        if matches.count == 1 { return "/" + matches[0] + " " }
+        let common = commonPrefix(matches)
+        guard common.count > typed.count else { return nil }
+        return "/" + String(common)
+    }
+
+    static func completePath(head: String, argument: String, quotes: Bool, candidates: (String) -> [PathCandidate]) -> String? {
+        var typed = argument
+        if quotes, typed.hasPrefix("\"") {
+            typed = String(typed.dropFirst())
+            // A closed quote: the name is complete, what follows is another argument.
+            guard !typed.contains("\"") else { return nil }
+        }
+        guard !typed.isEmpty, !typed.contains("/") else { return nil }
+        let found = candidates(typed)
+        return completeName(head: head, typed: typed, names: found.map { $0.name }, quotes: quotes,
+                            folders: Set(found.filter { $0.isFolder }.map { $0.name }))
+    }
+
+    /// `head` followed by the only name, or by what all names have in common.
+    static func completeName(head: String, typed: String, names: [String], quotes: Bool, folders: Set<String>) -> String? {
+        guard let first = names.first else { return nil }
+        if names.count == 1 {
+            let spaced = first.contains(" ")
+            if spaced && quotes { return head + "\"" + first + "\" " }
+            // A folder keeps the cursor after its slash, ready for what is inside.
+            return head + first + (folders.contains(first) && !spaced ? "/" : " ")
+        }
+        let common = commonPrefix(names)
+        guard common.count > typed.count else { return nil }
+        let text = String(Array(first)[..<common.count])
+        return head + (quotes && text.contains(" ") ? "\"" : "") + text
+    }
+
+    /// What all names begin with, compared without regard to case.
+    static func commonPrefix(_ names: [String]) -> [Character] {
+        guard let first = names.first else { return [] }
+        var common = Array(first.lowercased())
+        for name in names.dropFirst() {
+            let other = Array(name.lowercased())
+            var length = 0
+            while length < common.count, length < other.count, common[length] == other[length] { length += 1 }
+            common = Array(common[..<length])
+        }
+        return common
+    }
+
     /// The line once the word that ends it is completed: with the only candidate, or with
     /// what all candidates have in common. A nick completed at the start of a line is
     /// followed by `: `.

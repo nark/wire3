@@ -120,7 +120,8 @@ final class Interface {
             if let number = Int(String(character)), number >= 1 { engine.show(index: number - 1) }
         case .tab:
             if let completed = Completion.complete(line: String(editor.characters[..<editor.cursor]),
-                                                   candidates: { engine.nickCompletions(for: $0) }) {
+                                                   nicks: { engine.nickCompletions(for: $0) },
+                                                   paths: { engine.fileCompletions(for: $0) }) {
                 let rest = String(editor.characters[editor.cursor...])
                 editor.setText(completed)
                 if !rest.isEmpty {

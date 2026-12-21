@@ -125,7 +125,7 @@ extension Engine {
         }
         emit(Line(.text, ""), to: target)
         emit(Line(.text, "Text without a leading / is said in the room or conversation shown; //text says /text."), to: target)
-        emit(Line(.text, "Keys: PgUp/PgDn scroll, Ctrl-N/Ctrl-P or Alt-1..9 change view, Tab completes a nick, "
+        emit(Line(.text, "Keys: PgUp/PgDn scroll, Ctrl-N/Ctrl-P or Alt-1..9 change view, Tab completes a command, a nick or a file name, "
             + "Ctrl-A/E/U/K/W edit the line, Up/Down recall it, Ctrl-L redraws, Ctrl-C quits.", hang: 6), to: target)
     }
 
