@@ -5,15 +5,22 @@
 #
 # Meant for the swift:6.0-jammy container of the release workflow, with the
 # packages file, dpkg-dev, rpm, liblz4-dev, libsqlite3-dev, libssl-dev and
-# zlib1g-dev installed. Builds for the architecture it runs on.
+# zlib1g-dev installed. Builds for the architecture it runs on. Root is not
+# needed: run as any user, it makes the same packages (files owned by root,
+# no group-writable folder).
+#
+# The packages carry the Swift runtime libraries. From the system they need
+# the libraries of the Depends field below, and glibc 2.35 or later because
+# the runtime is the one of Ubuntu 22.04 (Ubuntu 22.04+, Debian 12+, Fedora 36+).
 #
 # Optional environment variables:
 #   WIRE_MARKETING_VERSION  expected version      (default: read from the binary)
 #   WIRE_BUILD_NUMBER       expected build number (default: read from the binary)
 #   WIRE_MAINTAINER         Debian maintainer field
 #   WIRE_DEPENDS            Debian depends field
-#   WIRE_RPM_ENABLE         build the RPM package (1/0, default 1)
+#   WIRE_RPM_ENABLE         build the RPM package (1/0, default 1; needs rpmbuild)
 #   WIRE_RPM_RELEASE        RPM release number (default 1)
+#   WIRE_BUILD_JOBS         number of parallel build jobs (default: chosen by swift)
 #
 # Output, in dist/:
 #   wire-<version>+<build>-linux-<arch>.tar.gz    bin/wire, lib/wire, share/wire
@@ -24,10 +31,15 @@
 # (3.0~beta.25+1) so that it sorts before the final 3.0 for dpkg and rpm.
 
 set -euo pipefail
+# The same modes whoever runs the script: a umask of 002 would make the folders of
+# the packages writable by their group.
+umask 022
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MAINTAINER="${WIRE_MAINTAINER:-Wired Team <team@example.com>}"
-DEPENDS="${WIRE_DEPENDS:-libc6, ca-certificates, libcurl4, liblz4-1, libsqlite3-0, libssl3, libxml2, zlib1g}"
+# What ldd shows beside the libraries shipped in the package: SQLite and the TLS
+# library are compiled in, and nothing uses libcurl.
+DEPENDS="${WIRE_DEPENDS:-libc6 (>= 2.35), libgcc-s1, libstdc++6, liblz4-1, libxml2, zlib1g}"
 RPM_ENABLE="${WIRE_RPM_ENABLE:-1}"
 RPM_RELEASE="${WIRE_RPM_RELEASE:-1}"
 
@@ -37,10 +49,19 @@ case "$(uname -m)" in
     *) echo "error: unsupported architecture $(uname -m)" >&2; exit 1 ;;
 esac
 
+if [[ "$RPM_ENABLE" == "1" ]] && ! command -v rpmbuild >/dev/null 2>&1; then
+    echo "error: rpmbuild is not installed; install the rpm package or set WIRE_RPM_ENABLE=0" >&2
+    exit 1
+fi
+
 cd "$ROOT_DIR"
 
 # ── Build ─────────────────────────────────────────────────────────────
-swift build -c release --product wire -Xswiftc -DGRDBCUSTOMSQLITE
+BUILD_FLAGS=(-c release --product wire -Xswiftc -DGRDBCUSTOMSQLITE)
+if [[ -n "${WIRE_BUILD_JOBS:-}" ]]; then
+    BUILD_FLAGS+=(-j "$WIRE_BUILD_JOBS")
+fi
+swift build "${BUILD_FLAGS[@]}"
 BIN_DIR="$(swift build -c release --show-bin-path)"
 BIN_PATH="$BIN_DIR/wire"
 SPEC_SOURCE="$ROOT_DIR/.build/checkouts/WiredSwift/Sources/WiredSwift/Resources/wired.xml"
@@ -69,7 +90,8 @@ if [[ -n "${WIRE_BUILD_NUMBER:-}" && "$WIRE_BUILD_NUMBER" != "$BUILD" ]]; then
     exit 1
 fi
 FULL_VERSION="${MARKETING}+${BUILD}"
-PACKAGE_VERSION="${MARKETING//-/\~}+${BUILD}"
+TILDE='~'
+PACKAGE_VERSION="${MARKETING//-/$TILDE}+${BUILD}"
 
 OUT_DIR="$ROOT_DIR/dist"
 WORK_DIR="$ROOT_DIR/.tmp/package-$DEB_ARCH"
@@ -84,6 +106,7 @@ stage() {
     cp "$BIN_PATH" "$prefix/lib/wire/wire-bin"
     chmod 0755 "$prefix/lib/wire/wire-bin"
     cp "${SWIFT_DEPS[@]}" "$prefix/lib/wire/"
+    chmod 0644 "$prefix/lib/wire/"*.so*
     cp "$SPEC_SOURCE" "$prefix/share/wire/wired.xml"
     chmod 0644 "$prefix/share/wire/wired.xml"
     printf '%s\n' "$launcher" > "$prefix/bin/wire"
@@ -144,6 +167,16 @@ dpkg-deb -x "$OUT_DIR/$DEB_NAME" "$VERIFY_DIR"
 file "$VERIFY_DIR/usr/lib/wire/wire-bin" | grep -q "$FILE_ARCH_TOKEN"
 test -x "$VERIFY_DIR/usr/bin/wire"
 test -f "$VERIFY_DIR/usr/share/wire/wired.xml"
+# The extracted program must start with the libraries of the package alone.
+LD_LIBRARY_PATH="$VERIFY_DIR/usr/lib/wire" "$VERIFY_DIR/usr/lib/wire/wire-bin" --version
+if LD_LIBRARY_PATH="$VERIFY_DIR/usr/lib/wire" ldd "$VERIFY_DIR/usr/lib/wire/wire-bin" | grep -E '/swift/|not found'; then
+    echo "error: the packaged program still needs a library that is not in the package" >&2
+    exit 1
+fi
+if dpkg-deb --contents "$OUT_DIR/$DEB_NAME" | awk '$1 ~ /^.....w/ || $2 != "root/root"' | grep .; then
+    echo "error: the package holds group-writable or non-root entries" >&2
+    exit 1
+fi
 
 # ── RPM package ───────────────────────────────────────────────────────
 if [[ "$RPM_ENABLE" == "1" ]]; then

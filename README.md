@@ -107,10 +107,10 @@ wire looks for `wired.xml` beside the program, in `../share/wire/` relative to t
 |------|-----|
 | `wire_<version>_amd64.deb`, `wire_<version>_arm64.deb` | Debian, Ubuntu: `sudo apt install ./wire_<version>_amd64.deb` |
 | `wire-<version>-1.x86_64.rpm`, `wire-<version>-1.aarch64.rpm` | Fedora, RHEL and relatives: `sudo dnf install ./wire-<version>-1.x86_64.rpm` |
-| `wire-<version>-linux-amd64.tar.gz`, `wire-<version>-linux-arm64.tar.gz` | Any Linux with glibc: unpack anywhere, run `bin/wire` |
+| `wire-<version>-linux-amd64.tar.gz`, `wire-<version>-linux-arm64.tar.gz` | Any Linux with glibc 2.35 or later: unpack anywhere, run `bin/wire` |
 | `wire-<version>-macos.tar.gz` | macOS 13+, Apple silicon and Intel: unpack anywhere, run `bin/wire` |
 
-The Linux files carry the Swift runtime libraries they need. The macOS binary is not notarized: a copy downloaded with a browser is held back by Gatekeeper until the quarantine mark is removed (`xattr -d com.apple.quarantine wire-*-macos.tar.gz` before unpacking), or build from source.
+The Linux files carry the Swift runtime libraries they need, so Swift does not have to be installed. They are built on Ubuntu 22.04 and need glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and newer), with `liblz4`, `libxml2`, `zlib` and `libstdc++` from the system; the packages declare them. The macOS binary is not notarized: a copy downloaded with a browser is held back by Gatekeeper until the quarantine mark is removed (`xattr -d com.apple.quarantine wire-*-macos.tar.gz` before unpacking), or build from source.
 
 ---
 
