@@ -1,0 +1,433 @@
+# wire
+
+An interactive terminal client for the **Wired 3** protocol, written in portable Swift for Linux, the BSDs and macOS. It gives the chats, private messages, boards and files of a Wired server in a full-screen text interface, and has a batch mode for scripts.
+
+- Public chats, private messages, boards, file browsing, downloads and uploads with resume
+- Full-screen interface drawn with plain ANSI sequences: no curses, no third-party interface library
+- Works in a plain 80x24 terminal, over SSH, in tmux or screen; follows window resizes
+- Server identity checked at every connection (trust on first use), post-quantum key exchange when the server offers it
+- Automatic reconnection with increasing delays
+- Batch mode: commands on standard input, events as plain lines on standard output
+- Configuration in plain files under `~/.config/wire/`; no keychain, no desktop dependency
+
+wire is part of the Wired 3 suite, with [WiredSwift](https://github.com/nark/WiredSwift) (library and server) and [WiredBot](https://github.com/nark/WiredBot) (chatbot). Source and issues: <https://github.com/nark/wire3>.
+
+---
+
+## Table of Contents
+
+1. [Requirements](#requirements)
+2. [Building](#building)
+3. [Installing](#installing)
+4. [CLI Usage](#cli-usage)
+5. [The Interface](#the-interface)
+   - [Keys](#keys)
+   - [Commands](#commands)
+   - [Boards](#boards)
+   - [Files and Transfers](#files-and-transfers)
+6. [Configuration Files](#configuration-files)
+   - [Bookmarks](#bookmarks)
+   - [Known Servers](#known-servers)
+7. [Batch Mode](#batch-mode)
+8. [Colours and Terminals](#colours-and-terminals)
+9. [Platform Notes](#platform-notes)
+10. [Troubleshooting](#troubleshooting)
+11. [License](#license)
+
+---
+
+## Requirements
+
+**Linux**
+- Swift 5.9+
+- `zlib1g-dev`, `liblz4-dev`, `libssl-dev`, `libsqlite3-dev` (needed to build WiredSwift)
+
+**macOS**
+- Xcode 15+ or Swift 5.9+ command line tools
+- macOS 13+
+- Terminal.app, iTerm2 or any other terminal program
+
+**BSD**
+- A Swift 5.9+ toolchain for your system, and the same libraries as on Linux
+- See [Platform Notes](#platform-notes): the BSD build has not been verified yet
+
+Any terminal that understands ANSI sequences; 80x24 or more is comfortable.
+
+---
+
+## Building
+
+```bash
+# Clone the repository
+git clone https://github.com/nark/wire3.git
+cd wire3
+
+# Build the client
+swift build --product wire -c release
+
+# Binary is located at
+.build/release/wire
+
+# Run the tests
+swift test
+```
+
+On Linux, build with the flag the rest of the suite uses:
+
+```bash
+swift build --product wire -c release -Xswiftc -DGRDBCUSTOMSQLITE
+```
+
+The program can be run from the build folder as it is.
+
+---
+
+## Installing
+
+**From source** — the binary and the protocol description it reads at start:
+
+```bash
+sudo bash Scripts/install.sh                # /usr/local/bin/wire, /usr/local/share/wire/wired.xml
+bash Scripts/install.sh "$HOME/.local"      # for yourself only
+```
+
+or by hand:
+
+```bash
+sudo cp .build/release/wire /usr/local/bin/wire
+sudo mkdir -p /usr/local/share/wire
+sudo cp .build/checkouts/WiredSwift/Sources/WiredSwift/Resources/wired.xml /usr/local/share/wire/
+```
+
+wire looks for `wired.xml` beside the program, in `../share/wire/` relative to the program, in `/usr/share/wire/`, `/usr/local/share/wire/` and `/opt/homebrew/share/wire/`. `--spec <file>` names another one.
+
+**From the release files**
+
+| File | For |
+|------|-----|
+| `wire_<version>_amd64.deb`, `wire_<version>_arm64.deb` | Debian, Ubuntu: `sudo apt install ./wire_<version>_amd64.deb` |
+| `wire-<version>-1.x86_64.rpm`, `wire-<version>-1.aarch64.rpm` | Fedora, RHEL and relatives: `sudo dnf install ./wire-<version>-1.x86_64.rpm` |
+| `wire-<version>-linux-amd64.tar.gz`, `wire-<version>-linux-arm64.tar.gz` | Any Linux with glibc: unpack anywhere, run `bin/wire` |
+| `wire-<version>-macos.tar.gz` | macOS 13+, Apple silicon and Intel: unpack anywhere, run `bin/wire` |
+
+The Linux files carry the Swift runtime libraries they need. The macOS binary is not notarized: a copy downloaded with a browser is held back by Gatekeeper until the quarantine mark is removed (`xattr -d com.apple.quarantine wire-*-macos.tar.gz` before unpacking), or build from source.
+
+---
+
+## CLI Usage
+
+```
+Usage: wire [options] [wired://]user[:password]@host[:port]
+       wire [options] host
+       wire [options] bookmark
+
+Options:
+  --nick <name>       nickname shown to the others (default: your user name)
+  --status <text>     status line shown beside the nickname
+  --downloads <dir>   where /get writes files (default: the current directory)
+  --batch             no screen: read commands on standard input, print what
+                      happens as plain lines on standard output
+  --linger <seconds>  batch mode: time to keep listening after the last
+                      command (default: 1)
+  --spec <file>       protocol description to use instead of the bundled wired.xml
+  --no-color          no colour and no text attribute (also: NO_COLOR set)
+  --debug             print the name of every message received on standard error
+  --help, -h          show this help
+  --version, -V       show the version
+```
+
+**Examples:**
+```bash
+# Ask for the login and the password
+wire chat.example.org
+
+# Login in the address, password asked without echo
+wire alice@chat.example.org
+
+# Another port, a nickname and a status
+wire --nick Alice --status "back at 5" alice@chat.example.org:4872
+
+# A saved bookmark
+wire home
+```
+
+The default port is 4871. An IPv6 address is written between brackets: `wire alice@[2001:db8::1]:4871`.
+
+A password can be written in the address (`wire alice:secret@host`), but it then shows in the process list and in the shell history: prefer the prompt. wire never stores a password by itself.
+
+**Exit status:** 0 after `/quit` or the end of a batch; 1 for a wrong argument or an unreadable file; 2 when the connection was refused (wrong login or password, changed server identity) or a batch never got connected; 130 and 143 when a batch is stopped by an interrupt or a termination signal.
+
+---
+
+## The Interface
+
+```
+== The Workshop | #Public Chat | Welcome to the workshop ===========================
+21:04 -- You are in Public Chat with 3 others.                  | Ada
+21:04 -- Topic: Welcome to the workshop (set by Ada)            | Bip
+21:04 <Ada> hello                                               | Grace
+21:05 * Grace waves                                             | you
+21:05 <Grace> the new build is in /Uploads                      |
+                                                                |
+-- 1:server [2:#Public Chat] 3:@Bip(1) 4:boards 5:files  1 private unread | you --
+> hello everyone
+```
+
+- **Title line** — server name, the view shown, and the topic of a chat.
+- **Conversation** — what was said, wrapped to the width; older lines scroll back.
+- **User list** — on the right in a chat view; hidden when the terminal is narrower than 60 columns.
+- **Status line** — the views with their unread counts (the one shown is between brackets), the transfer in progress, and your nickname or the state of the connection (`connecting...`, `DISCONNECTED, retry 3 in 8 s`).
+- **Input line** — what you type. A line starting with `/` is a command; anything else is said in the view shown.
+
+There is one view for the server messages, one per chat joined, one per person you exchange private messages with, one for the boards and one for the files.
+
+### Keys
+
+| Key | Action |
+|-----|--------|
+| `Enter` | Send the line |
+| `Left`, `Right`, `Home`, `End` | Move in the line (also `Ctrl-B`, `Ctrl-F`, `Ctrl-A`, `Ctrl-E`) |
+| `Alt-Left`, `Alt-Right`, `Ctrl-Left`, `Ctrl-Right` | Move by word (also `Alt-B`, `Alt-F`) |
+| `Backspace`, `Delete` | Erase before, under the cursor (`Ctrl-D` also erases under the cursor) |
+| `Ctrl-U`, `Ctrl-K` | Erase to the start, to the end of the line |
+| `Ctrl-W`, `Alt-Backspace` | Erase the word before the cursor |
+| `Up`, `Down` | Previous and next line of the history |
+| `Tab` | Complete a nickname |
+| `PgUp`, `PgDn` | Scroll the conversation |
+| `Ctrl-N`, `Ctrl-P` | Next and previous view |
+| `Alt-1` … `Alt-9` | Go to a view by its number |
+| `Ctrl-L` | Redraw the screen |
+| `Ctrl-C` | Quit |
+
+Pasted text is entered as one line; its line breaks become spaces.
+
+### Commands
+
+| Command | Effect |
+|---------|--------|
+| `/help [command]` | List the commands, or explain one |
+| `/quit` | Leave |
+| `/rooms` | List the public chats of the server |
+| `/join <room name or number>` | Join a chat |
+| `/leave [room]` | Leave the chat shown, or the one named |
+| `/msg <nick> <text>` | Send a private message |
+| `/query <nick>` | Open the conversation with someone |
+| `/me <text>` | Say something as an action |
+| `/nick <name>` | Change nickname |
+| `/status [text]` | Change, or clear, the status |
+| `/topic [text]` | Show, or set, the topic of the chat |
+| `/who` | List the people in the chat |
+| `/whois <nick>` | Information about someone |
+| `/broadcast <text>` | Message to everyone connected (needs the privilege) |
+| `/boards` | List the boards |
+| `/threads [board or number]` | List the threads of a board |
+| `/read <number>` | Read a thread |
+| `/reply <text>` | Reply in the thread shown |
+| `/post <board or number> \| <subject> \| <text>` | Start a thread |
+| `/files [path or number]` | List a folder |
+| `/cd <path, number or ..>` | Change folder |
+| `/info [path or number]` | Information about a file; without argument, about the server |
+| `/get <path or number> [local path]` | Download a file |
+| `/put <local path> [remote folder]` | Upload a file |
+| `/transfers` | The transfers of the session |
+| `/win <number or name>`, `/next`, `/prev` | Change view |
+| `/close` | Close the view shown |
+| `/clear` | Empty the view shown |
+| `/bookmark <name>` | Save this server as a bookmark |
+| `/bookmarks` | List the bookmarks |
+| `/reconnect` | Reconnect now |
+
+Most commands have short forms (`/j`, `/m`, `/b`, `/ls`, `/q`…): `/help` shows them.
+
+### Boards
+
+`/boards` lists the boards with a number each. In the boards view a number alone opens what it designates: a board in the list of boards, a thread in the list of threads. `/reply` answers in the thread being read, and
+
+```
+/post Announcements | Maintenance on Sunday | The server restarts at 10:00.
+```
+
+starts a thread.
+
+### Files and Transfers
+
+`/files` lists the root folder; a number alone opens a folder or shows the information of a file. `/get 3` downloads the third entry, `/put notes.txt` uploads into the folder shown.
+
+- A download is written in the folder given by `--downloads` (the current folder by default), first as `<name>.wirepart`, renamed when complete. Running `/get` again resumes from the partial file.
+- A download never replaces an existing file: give another local path as second argument.
+- An upload that was interrupted resumes where the server says it stopped.
+- The progress and the speed are shown in the status line.
+- One file at a time; folders are not transferred in this version.
+
+---
+
+## Configuration Files
+
+wire keeps two files in its configuration folder, both readable by their owner only (mode 0600, folder 0700):
+
+| File | Content |
+|------|---------|
+| `config.json` | The bookmarks |
+| `known_servers.json` | The identity of each server already visited |
+
+The folder is `$XDG_CONFIG_HOME/wire` when `XDG_CONFIG_HOME` is set to an absolute path, and `~/.config/wire` otherwise — on Linux, on the BSDs **and on macOS**: wire does not use `~/Library`, the keychain or the user defaults, so that the same files can be copied from one machine to another.
+
+### Bookmarks
+
+`/bookmark home` saves the server you are connected to; `wire home` connects to it again. The file can also be edited by hand:
+
+```json
+{
+  "bookmarks" : [
+    {
+      "name" : "home",
+      "host" : "chat.example.org",
+      "port" : 4871,
+      "login" : "alice",
+      "nick" : "Alice"
+    }
+  ]
+}
+```
+
+wire never writes a password in this file. You may add a `"password"` field yourself, knowing that it is stored in clear; wire keeps it when the bookmark is saved again for the same server and login.
+
+### Known Servers
+
+At the first connection to a server, wire records the fingerprint of its identity key and says so. At every later connection the fingerprint is compared: if it differs, the connection is **refused**, with both fingerprints and an explanation. Either the operator reinstalled the server or changed its key — ask them — or something stands between you and the server.
+
+To accept a new identity after checking with the operator, remove the lines of that server from `known_servers.json` (`"host:port"`, and `"host:port#pq"` for the post-quantum key) and connect again.
+
+An older server that does not prove its identity is accepted with a notice; nothing can be recorded for it.
+
+---
+
+## Batch Mode
+
+`wire --batch` shows no screen. It reads one command per line on standard input, exactly as typed in the interface, and prints what happens on standard output, one event per line. Diagnostics go to standard error.
+
+```bash
+printf '/who\n/boards\n' | wire --batch guest@chat.example.org
+```
+
+```
+[server] -- Connecting to guest@chat.example.org:4871...
+[server] -- Connected to The Workshop as guest.
+[#Public Chat] -- You are in Public Chat with 2 others.
+[#Public Chat] -- 3 in Public Chat:
+[#Public Chat] --   Ada
+[#Public Chat] --   Bip
+[#Public Chat] --   guest
+[boards] == Boards
+[boards]    1  Announcements
+```
+
+Every line starts with the view it belongs to, between brackets: `[server]`, `[#Room]`, `[@nick]`, `[boards]`, `[files]`. Then:
+
+| Prefix | Meaning |
+|--------|---------|
+| `<nick> text` | Something said |
+| `* nick text` | An action |
+| `-- text` | Information |
+| `!! text` | An error |
+| `== text` | A heading |
+
+Things to know:
+
+- Commands start once the login is complete and the first chat is joined. If that does not happen within 60 seconds, wire exits with status 2.
+- The password comes from the address, from the bookmark or from the `WIRE_PASSWORD` environment variable; nothing is asked.
+- A line without `/` is said in the view shown, as in the interface: use `/win`, `/join` or `/query` to choose it.
+- `/sleep <seconds>` pauses the reading of commands; `/wait` waits for the transfers in progress.
+- At the end of the input wire waits for the transfers, keeps listening for `--linger` seconds (1 by default), then exits.
+
+```bash
+# Download a file from a script
+printf '/get /Docs/readme.txt\n' | WIRE_PASSWORD=secret wire --batch --downloads /tmp alice@chat.example.org
+
+# Listen to a chat for an hour
+wire --batch --linger 3600 guest@chat.example.org < /dev/null
+```
+
+---
+
+## Colours and Terminals
+
+wire chooses its colours from the environment:
+
+| Condition | Result |
+|-----------|--------|
+| `NO_COLOR` set to anything, `--no-color`, or `TERM` empty or `dumb` | No colour and no text attribute |
+| `COLORTERM=truecolor` or `24bit`, or `TERM` containing `truecolor` or `direct` | 24-bit colours |
+| `TERM` containing `256color`, or `TERM_PROGRAM` being `Apple_Terminal` or `iTerm.app` | 256 colours |
+| Anything else | The 8 basic colours |
+
+Frames are drawn with plain ASCII characters (`=`, `-`, `|`), and nothing relies on colour alone: the interface is fully usable without it. Text is expected in UTF-8; wide characters (CJK, emoji) take two columns.
+
+Text received from the server is cleaned before it is shown: control characters, escape sequences and bidirectional overrides are removed, so that a message cannot move the cursor or repaint the screen.
+
+When wire ends — `/quit`, `Ctrl-C`, a termination signal, or a crash — the terminal is put back as it was: normal screen, cooked mode, cursor shown.
+
+---
+
+## Platform Notes
+
+wire is the same program on every platform; these are the differences.
+
+| | Linux | macOS | BSD |
+|---|-------|-------|-----|
+| Status | Supported | Supported | Expected to work; not verified yet |
+| Configuration folder | `$XDG_CONFIG_HOME/wire` or `~/.config/wire` | The same (not `~/Library`) | The same |
+| Passwords | Never stored by wire | Never stored by wire; the keychain is not used | Never stored by wire |
+| Build | `-Xswiftc -DGRDBCUSTOMSQLITE`, system libraries listed above | Plain `swift build` | As Linux |
+| Release files | `.deb`, `.rpm`, `.tar.gz` for amd64 and arm64 | `.tar.gz`, arm64 and x86_64 in one binary, not notarized | Build from source |
+| Protocol description | `/usr/share/wire/wired.xml` in the packages | `share/wire/wired.xml` in the archive | Installed by `Scripts/install.sh` |
+
+**macOS terminals**
+
+- *Terminal.app*: to move by word with `Option-Left` / `Option-Right` and to use `Alt-1`…`Alt-9`, `Alt-B`, `Alt-F`, tick **Use Option as Meta key** in Settings > Profiles > Keyboard. Without it, `Option-Left` and `Option-Right` still work with the default key table; `Ctrl-N` / `Ctrl-P` change view in any case.
+- *iTerm2*: set **Left Option key** to **Esc+** in Settings > Profiles > Keys for the same result.
+- Terminal.app reports itself through `TERM_PROGRAM` and gets 256 colours; iTerm2 sets `COLORTERM=truecolor` and gets 24-bit colours.
+
+**tmux and screen** — the interface works inside both. For 24-bit colours in tmux, the outer terminal and tmux must both announce them (`COLORTERM=truecolor` must reach wire); otherwise wire uses 256 colours when `TERM` says so.
+
+---
+
+## Troubleshooting
+
+**"cannot find the protocol description wired.xml"**
+The program was copied without its data file. Install it as shown in [Installing](#installing), or give it:
+```bash
+wire --spec /path/to/wired.xml alice@chat.example.org
+```
+
+**"The identity of host:port is not the one recorded at the first connection"**
+See [Known Servers](#known-servers). Do not remove the recorded identity before knowing why it changed.
+
+**"host:port closed the connection while the login was being checked"**
+Wrong login or wrong password: the server closes the connection without saying which, so wire stops instead of trying again. Check both; a server may also ban an address after repeated failures.
+
+**Connection refused or timing out**
+- Check the address and the port (4871 by default)
+- The account must exist on the server and be allowed to connect
+- The port must be reachable (firewall, NAT)
+
+**Arrow keys or Alt keys print letters**
+See the terminal settings in [Platform Notes](#platform-notes). `Ctrl-A`, `Ctrl-E`, `Ctrl-B`, `Ctrl-F`, `Ctrl-N` and `Ctrl-P` work everywhere.
+
+**The screen is garbled after a resize or after another program wrote on the terminal**
+`Ctrl-L` redraws everything.
+
+**Odd column alignment with emoji**
+Terminals do not all agree on the width of some emoji sequences. wire counts them as two columns; a terminal that draws them differently shifts the rest of that line only.
+
+**Seeing what is exchanged**
+```bash
+wire --batch --debug guest@chat.example.org < /dev/null
+```
+prints the name of every message received on standard error.
+
+---
+
+## License
+
+BSD license; see [LICENSE](LICENSE).
