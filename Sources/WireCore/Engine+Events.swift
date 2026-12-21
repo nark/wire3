@@ -1,0 +1,350 @@
+// What the server says: each event updates the views.
+
+import Foundation
+
+extension Engine {
+    public func receive(_ event: ServerEvent) {
+        _ = receiveLink(event) || receiveRooms(event) || receiveTalk(event) || receiveBoards(event) || receiveFiles(event)
+    }
+
+    func receive(_ progress: TransferProgress) {
+        let previous = transfers.first(where: { $0.id == progress.id })
+        if let index = transfers.firstIndex(where: { $0.id == progress.id }) {
+            transfers[index] = progress
+        } else {
+            transfers.append(progress)
+        }
+        let target = buffer(.files)
+        switch progress.state {
+        case .failed:
+            fail(progress.summary, to: target)
+            if current !== target { fail(progress.summary) }
+        case .finished:
+            info(progress.summary, to: target)
+            if current !== target { info(progress.summary) }
+        case .running:
+            if progressLines || previous?.state != .running {
+                if previous?.state != .running, progress.resumedFrom > 0 {
+                    info("\(progress.verb) \(progress.name): resuming at \(Format.bytes(progress.resumedFrom))", to: target)
+                }
+                info(progress.summary, to: target)
+            } else {
+                onChange?()
+            }
+        case .starting, .queued:
+            if previous?.state != progress.state { info(progress.summary, to: target) }
+        }
+    }
+
+    func upsert(_ user: User, in chat: UInt32) {
+        var user = user
+        user.nick = clean(user.nick)
+        user.status = clean(user.status)
+        if let index = rooms[chat]?.users.firstIndex(where: { $0.id == user.id }) {
+            rooms[chat]?.users[index] = user
+        } else {
+            rooms[chat]?.users.append(user)
+        }
+    }
+
+    func clean(_ text: String) -> String { TextWidth.sanitize(text) }
+
+    func cleaned(_ thread: ThreadSummary) -> ThreadSummary {
+        var thread = thread
+        thread.subject = clean(thread.subject)
+        thread.nick = clean(thread.nick)
+        thread.board = clean(thread.board)
+        return thread
+    }
+
+    /// Part of `receive`: returns false when the event is not one of its own.
+    func receiveLink(_ event: ServerEvent) -> Bool {
+        switch event {
+        case .connecting(let address):
+            self.address = address
+            link = .connecting
+            info("Connecting to \(address)...", to: buffer(.server))
+        case .connected(let summary, let userID, let nick):
+            link = .online
+            server = summary
+            ownID = userID
+            ownNick = nick
+            rooms.removeAll()
+            let target = buffer(.server)
+            info("Connected to \(summary.name.isEmpty ? address : summary.name) as \(nick).", to: target)
+            if !summary.keyExchange.isEmpty { info("Key exchange: \(summary.keyExchange).", to: target) }
+            send(.getChats)
+            for id in wantedChats {
+                rooms[id] = Room()
+                _ = buffer(.chat(id))
+                send(.joinChat(id))
+            }
+            send(.subscribeBoards)
+            // The first room is what a user wants to see on arrival.
+            if current.kind == .server, let first = wantedChats.first { show(buffer(.chat(first))) }
+        case .notice(let text):
+            info(text, to: buffer(.server))
+        case .connectionLost(let reason):
+            link = .offline
+            for id in rooms.keys { rooms[id]?.users = [] }
+            let text = "Connection lost" + (reason.isEmpty ? "." : ": \(reason)")
+            fail(text, to: buffer(.server))
+            if current.kind != .server { fail(text) }
+        case .connectFailed(let reason):
+            link = .offline
+            fail("Could not connect" + (reason.isEmpty ? "." : ": \(reason)"), to: buffer(.server))
+        case .reconnecting(let seconds, let attempt):
+            link = .waiting(seconds: seconds, attempt: attempt)
+            info("Trying again in \(Format.duration(seconds)) (attempt \(attempt)).", to: buffer(.server))
+        case .connectionRefused(let lines):
+            link = .refused
+            let target = buffer(.server)
+            for line in lines { fail(line, to: target) }
+            show(target)
+        case .serverInfo(let summary):
+            var updated = summary
+            if updated.keyExchange.isEmpty { updated.keyExchange = server.keyExchange }
+            if updated.cipher.isEmpty { updated.cipher = server.cipher }
+            server = updated
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Part of `receive`: returns false when the event is not one of its own.
+    func receiveRooms(_ event: ServerEvent) -> Bool {
+        switch event {
+        case .chatList(let id, let name), .chatCreated(let id, let name):
+            let clean = TextWidth.sanitize(name)
+            if let index = chatNames.firstIndex(where: { $0.id == id }) {
+                chatNames[index].name = clean
+            } else {
+                chatNames.append((id, clean))
+                chatNames.sort { $0.id < $1.id }
+            }
+            buffers.first(where: { $0.kind == .chat(id) })?.title = clean
+            if case .chatCreated = event { info("A room was created: \(clean).", to: buffer(.server)) }
+        case .chatListDone:
+            break
+        case .chatDeleted(let id):
+            let name = chatName(id)
+            chatNames.removeAll { $0.id == id }
+            if wantedChats.contains(id) { leave(chat: id, tellServer: false) }
+            info("The room \(name) was deleted.", to: buffer(.server))
+
+        case .userList(let chat, let user):
+            guard rooms[chat] != nil else { return true }
+            upsert(user, in: chat)
+        case .userListDone(let chat):
+            guard rooms[chat] != nil else { return true }
+            rooms[chat]?.listed = true
+            let count = rooms[chat]?.users.count ?? 0
+            info("You are in \(chatName(chat)) with \(max(0, count - 1)) other\(count == 2 ? "" : "s").", to: buffer(.chat(chat)))
+        case .userJoin(let chat, let user):
+            guard rooms[chat] != nil else { return true }
+            upsert(user, in: chat)
+            if user.id != ownID { info("\(clean(user.nick)) joined.", to: buffer(.chat(chat))) }
+        case .userLeave(let chat, let id):
+            guard let room = rooms[chat] else { return true }
+            let name = room.users.first(where: { $0.id == id })?.nick ?? "user \(id)"
+            rooms[chat]?.users.removeAll { $0.id == id }
+            if id != ownID { info("\(name) left.", to: buffer(.chat(chat))) }
+        case .userStatus(let chat, let user):
+            // The server also reports the status of connections that are not in the room
+            // (the one a transfer runs on): only who is in the room is kept.
+            guard let room = rooms[chat], let old = room.users.first(where: { $0.id == user.id }) else { return true }
+            upsert(user, in: chat)
+            let newNick = clean(user.nick)
+            if old.nick != newNick {
+                info("\(old.nick) is now known as \(newNick).", to: buffer(.chat(chat)))
+                if user.id == ownID { ownNick = newNick }
+                if let conversation = buffers.first(where: { $0.kind == .conversation(old.nick) }),
+                   !buffers.contains(where: { $0.kind == .conversation(newNick) }) {
+                    conversation.kind = .conversation(newNick)
+                    conversation.title = newNick
+                }
+            }
+        case .userRemoved(let chat, let id, let by, let reason, let how):
+            guard let room = rooms[chat] else { return true }
+            let name = room.users.first(where: { $0.id == id })?.nick ?? "user \(id)"
+            let byText = by.flatMap { byID in room.users.first(where: { $0.id == byID })?.nick }.map { " by \($0)" } ?? ""
+            let reasonText = reason.isEmpty ? "" : ": \(clean(reason))"
+            rooms[chat]?.users.removeAll { $0.id == id }
+            let subject = id == ownID ? "You were" : "\(name) was"
+            info("\(subject) \(how)\(byText)\(reasonText).", to: buffer(.chat(chat)))
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Part of `receive`: returns false when the event is not one of its own.
+    func receiveTalk(_ event: ServerEvent) -> Bool {
+        switch event {
+        case .topic(let chat, let nick, let text):
+            guard rooms[chat] != nil else { return true }
+            let topic = clean(text)
+            // The first topic received after joining is the one in place, not a change.
+            let changed = rooms[chat]?.topicSeen == true && rooms[chat]?.topic != topic
+            rooms[chat]?.topicSeen = true
+            rooms[chat]?.topic = topic
+            rooms[chat]?.topicBy = clean(nick)
+            if topic.isEmpty { return true }
+            info(changed ? "\(clean(nick)) changed the topic to: \(topic)" : "Topic: \(topic) (set by \(clean(nick)))", to: buffer(.chat(chat)))
+        case .say(let chat, let userID, let text):
+            guard rooms[chat] != nil else { return true }
+            let user = self.user(id: userID)
+            for line in textLines(text, kind: .say) {
+                var line = line
+                line.nick = user?.nick ?? "user \(userID)"
+                line.tint = user?.tint ?? .plain
+                line.own = userID == ownID
+                emit(line, to: buffer(.chat(chat)))
+            }
+        case .action(let chat, let userID, let text):
+            guard rooms[chat] != nil else { return true }
+            let user = self.user(id: userID)
+            emit(Line(.action, clean(text), nick: user?.nick ?? "user \(userID)", tint: user?.tint ?? .plain, own: userID == ownID),
+                 to: buffer(.chat(chat)))
+        case .privateMessage(let userID, let text):
+            let user = self.user(id: userID)
+            let name = user?.nick ?? "user \(userID)"
+            let target = buffer(.conversation(name))
+            for line in textLines(text, kind: .say) {
+                var line = line
+                line.nick = name
+                line.tint = user?.tint ?? .plain
+                emit(line, to: target)
+            }
+        case .broadcast(let userID, let text):
+            let line = "Broadcast from \(nick(of: userID)): \(clean(text))"
+            info(line, to: buffer(.server))
+            if current.kind != .server { info(line) }
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Part of `receive`: returns false when the event is not one of its own.
+    func receiveBoards(_ event: ServerEvent) -> Bool {
+        switch event {
+        case .boardList(let board):
+            pendingBoards.append(Board(name: clean(board.name), readable: board.readable, writable: board.writable))
+        case .boardListDone:
+            boards = pendingBoards.sorted { $0.name.lowercased() < $1.name.lowercased() }
+            pendingBoards = []
+            boardsPage = .boards
+            var lines = [Line(.heading, "Boards")]
+            if boards.isEmpty { lines.append(Line(.text, "  (no board)")) }
+            for (index, board) in boards.enumerated() {
+                let rights = board.writable ? "" : (board.readable ? "  (read only)" : "  (no access)")
+                lines.append(Line(.text, TextWidth.padLeft("\(index + 1)", to: 4) + "  " + board.name + rights))
+            }
+            lines.append(Line(.text, ""))
+            lines.append(Line(.text, "Type a number to list the threads of a board."))
+            page(buffer(.boards), lines)
+        case .threadList(let thread):
+            pendingThreads.append(cleaned(thread))
+        case .threadListDone:
+            threads = pendingThreads.sorted { ($0.latestReplyDate ?? $0.date ?? .distantPast) > ($1.latestReplyDate ?? $1.date ?? .distantPast) }
+            pendingThreads = []
+            let board = requestedBoard ?? threads.first?.board ?? ""
+            boardsPage = .threads(board)
+            var lines = [Line(.heading, "Board: \(board)")]
+            if threads.isEmpty { lines.append(Line(.text, "  (no thread)")) }
+            for (index, thread) in threads.enumerated() {
+                let replies = thread.replies == 1 ? "1 reply" : "\(thread.replies) replies"
+                lines.append(Line(.text, TextWidth.padLeft("\(index + 1)", to: 4) + "  " + thread.subject))
+                lines.append(Line(.text, "      by \(thread.nick), \(dateText(thread.date)), \(replies)"))
+            }
+            lines.append(Line(.text, ""))
+            lines.append(Line(.text, "Type a number to read a thread; /post \(board) | subject | text starts one; /boards goes back."))
+            page(buffer(.boards), lines)
+        case .thread(let id, let text):
+            guard currentThread?.id == id else { return true }
+            pendingThreadText = text
+            pendingPosts = []
+        case .post(let thread, let post):
+            guard currentThread?.id == thread else { return true }
+            pendingPosts.append(post)
+        case .postListDone(let id):
+            guard let thread = currentThread, thread.id == id else { return true }
+            boardsPage = .thread(id)
+            var lines = [Line(.heading, thread.subject)]
+            lines.append(Line(.text, "Board: \(thread.board)"))
+            lines.append(Line(.text, ""))
+            lines.append(Line(.heading, "\(thread.nick), \(dateText(thread.date))"))
+            lines.append(contentsOf: textLines(pendingThreadText ?? "", indent: "  "))
+            for post in pendingPosts {
+                lines.append(Line(.text, ""))
+                lines.append(Line(.heading, "\(clean(post.nick)), \(dateText(post.date))"))
+                lines.append(contentsOf: textLines(post.text, indent: "  "))
+            }
+            lines.append(Line(.text, ""))
+            lines.append(Line(.text, "/reply <text> answers; /threads goes back to the list."))
+            pendingThreadText = nil
+            pendingPosts = []
+            page(buffer(.boards), lines)
+        case .threadAdded(let thread):
+            let thread = cleaned(thread)
+            info("New thread in \(thread.board): \"\(thread.subject)\" by \(thread.nick).", to: buffer(.boards))
+        case .threadChanged(let id, let board, let subject, _, let nick):
+            if let current = currentThread, current.id == id, boardsPage == .thread(id) {
+                if awaitingOwnReply {
+                    awaitingOwnReply = false
+                } else {
+                    openThread(current)
+                }
+                return true
+            }
+            guard let nick else { return true }
+            info("New reply in \(clean(board)): \"\(clean(subject))\" by \(clean(nick)).", to: buffer(.boards))
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Part of `receive`: returns false when the event is not one of its own.
+    func receiveFiles(_ event: ServerEvent) -> Bool {
+        switch event {
+        case .fileList(let entry):
+            pendingEntries.append(entry)
+        case .fileListDone(let path, let available):
+            directory = path.isEmpty ? "/" : path
+            entries = pendingEntries.sorted { $0.name.lowercased() < $1.name.lowercased() }
+            pendingEntries = []
+            var lines = [Line(.heading, "Files: \(clean(directory))")]
+            if entries.isEmpty { lines.append(Line(.text, "  (empty)")) }
+            for (index, entry) in entries.enumerated() {
+                let size = entry.kind.isFolder
+                    ? (entry.itemCount == 1 ? "1 item" : "\(entry.itemCount) items")
+                    : Format.bytes(entry.size)
+                lines.append(Line(.text, TextWidth.padLeft("\(index + 1)", to: 4) + "  "
+                    + TextWidth.pad(entry.kind.label, to: 7, marker: false) + " "
+                    + TextWidth.padLeft(size, to: 10) + "  "
+                    + clean(entry.name) + (entry.kind.isFolder ? "/" : "")))
+            }
+            lines.append(Line(.text, ""))
+            let room = available >= 1024 ? "\(Format.bytes(available)) available. " : ""
+            lines.append(Line(.text, "\(room)Type a number to open; /get <number> downloads; /cd .. goes up; /put <local file> uploads here."))
+            page(buffer(.files), lines)
+        case .fileInfo(let details):
+            show(details, in: buffer(.files))
+        case .userInfo(let details):
+            show(details, in: current)
+
+        case .error(let name, let text):
+            let detail = clean(text)
+            let short = name.hasPrefix("wired.error.") ? String(name.dropFirst("wired.error.".count)).replacingOccurrences(of: "_", with: " ") : name
+            fail("Server error: \(short)" + (detail.isEmpty || detail == name ? "" : " (\(detail))"))
+        case .transfer(let progress):
+            receive(progress)
+        default:
+            return false
+        }
+        return true
+    }
+}

@@ -29,10 +29,16 @@ func loadSpec(hint: String?) -> P7Spec {
     let executable = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
     let directory = executable.resolvingSymlinksInPath().deletingLastPathComponent()
     candidates += [
+        // Where SwiftPM puts the library's resources beside a program it built: a
+        // ".resources" folder on Linux, a ".bundle" on macOS.
+        directory.appendingPathComponent("WiredSwift_WiredSwift.resources/wired.xml").path,
+        directory.appendingPathComponent("WiredSwift_WiredSwift.bundle/wired.xml").path,
+        directory.appendingPathComponent("WiredSwift_WiredSwift.bundle/Contents/Resources/wired.xml").path,
         directory.appendingPathComponent("wired.xml").path,
         directory.appendingPathComponent("../share/wire/wired.xml").standardizedFileURL.path,
         "/usr/share/wire/wired.xml",
-        "/usr/local/share/wire/wired.xml"
+        "/usr/local/share/wire/wired.xml",
+        "/opt/homebrew/share/wire/wired.xml"
     ]
     for candidate in candidates where FileManager.default.fileExists(atPath: candidate) {
         if let spec = P7Spec(withUrl: URL(fileURLWithPath: candidate)) { return spec }

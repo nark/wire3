@@ -3,7 +3,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "Wire",
+    name: "wire3",
     platforms: [.macOS("13.0")],
     products: [
         .executable(name: "wire", targets: ["wire"])

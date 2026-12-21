@@ -82,7 +82,8 @@ public enum CommandParser {
         CommandHelp(name: "cd", aliases: [], usage: "/cd <path, number or ..>", summary: "Go to a folder and list it"),
         CommandHelp(name: "info", aliases: ["stat"], usage: "/info [path or number]", summary: "Server information, or details of a file"),
         CommandHelp(name: "get", aliases: ["download"], usage: "/get <path or number> [local path]", summary: "Download a file (resumes a partial download)"),
-        CommandHelp(name: "put", aliases: ["upload"], usage: "/put <local path> [remote folder]", summary: "Upload a file to the current folder (resumes when the server can)"),
+        CommandHelp(name: "put", aliases: ["upload"], usage: "/put <local path> [remote folder]",
+                    summary: "Upload a file to the current folder (resumes when the server can)"),
         CommandHelp(name: "transfers", aliases: [], usage: "/transfers", summary: "List the transfers of this session"),
         CommandHelp(name: "win", aliases: ["w", "view"], usage: "/win <number or name>", summary: "Show another view (also Alt-1..9, Ctrl-N, Ctrl-P)"),
         CommandHelp(name: "next", aliases: [], usage: "/next", summary: "Show the next view"),
@@ -118,9 +119,15 @@ public enum CommandParser {
         guard let entry = help(for: name) else {
             return .invalid("Unknown command /\(name). Type /help for the list.")
         }
-        func usage() -> Input { .invalid("Usage: \(entry.usage)") }
+        let usage = Input.invalid("Usage: \(entry.usage)")
+        return parseChat(entry.name, rest: rest, argument: argument, usage: usage)
+            ?? parsePages(entry.name, rest: rest, argument: argument, usage: usage)
+            ?? parseClient(entry.name, rest: rest, argument: argument, usage: usage)
+            ?? .invalid("Unknown command /\(name). Type /help for the list.")
+    }
 
-        switch entry.name {
+    private static func parseChat(_ name: String, rest: String, argument: String?, usage: Input) -> Input? {
+        switch name {
         case "help": return .command(.help(argument))
         case "quit": return .command(.quit)
         case "rooms": return .command(.rooms)
@@ -128,58 +135,72 @@ public enum CommandParser {
         case "leave": return .command(.leave(argument))
         case "msg":
             let (first, remainder) = firstArgument(rest)
-            guard let nick = first, !remainder.isEmpty else { return usage() }
+            guard let nick = first, !remainder.isEmpty else { return usage }
             return .command(.message(nick: nick, text: remainder))
         case "query":
             let (first, _) = firstArgument(rest)
-            guard let nick = first else { return usage() }
+            guard let nick = first else { return usage }
             return .command(.query(nick))
         case "me":
-            guard let argument else { return usage() }
+            guard let argument else { return usage }
             return .command(.action(argument))
         case "nick":
-            guard let argument else { return usage() }
+            guard let argument else { return usage }
             return .command(.nick(argument))
         case "status": return .command(.status(rest))
         case "topic": return .command(.topic(argument))
         case "who": return .command(.who)
         case "whois":
             let (first, _) = firstArgument(rest)
-            guard let nick = first else { return usage() }
+            guard let nick = first else { return usage }
             return .command(.whois(nick))
         case "broadcast":
-            guard let argument else { return usage() }
+            guard let argument else { return usage }
             return .command(.broadcast(argument))
+        default:
+            return nil
+        }
+    }
+
+    private static func parsePages(_ name: String, rest: String, argument: String?, usage: Input) -> Input? {
+        switch name {
         case "boards": return .command(.boards)
         case "threads": return .command(.threads(argument))
         case "read":
-            guard let argument else { return usage() }
+            guard let argument else { return usage }
             return .command(.read(argument))
         case "reply":
-            guard let argument else { return usage() }
+            guard let argument else { return usage }
             return .command(.reply(argument))
         case "post":
             let parts = rest.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map { trim(String($0)) }
-            guard parts.count == 3, !parts.contains(where: { $0.isEmpty }) else { return usage() }
+            guard parts.count == 3, !parts.contains(where: { $0.isEmpty }) else { return usage }
             return .command(.post(board: parts[0], subject: parts[1], text: parts[2]))
         case "files": return .command(.files(argument))
         case "cd":
-            guard let argument else { return usage() }
+            guard let argument else { return usage }
             return .command(.changeDirectory(unquote(argument)))
         case "info":
             guard let argument else { return .command(.serverInfo) }
             return .command(.fileInfo(unquote(argument)))
         case "get":
             let (first, remainder) = firstArgument(rest)
-            guard let remote = first else { return usage() }
+            guard let remote = first else { return usage }
             return .command(.get(remote: remote, local: remainder.isEmpty ? nil : unquote(remainder)))
         case "put":
             let (first, remainder) = firstArgument(rest)
-            guard let local = first else { return usage() }
+            guard let local = first else { return usage }
             return .command(.put(local: local, remote: remainder.isEmpty ? nil : unquote(remainder)))
         case "transfers": return .command(.transfers)
+        default:
+            return nil
+        }
+    }
+
+    private static func parseClient(_ name: String, rest: String, argument: String?, usage: Input) -> Input? {
+        switch name {
         case "win":
-            guard let argument else { return usage() }
+            guard let argument else { return usage }
             return .command(.window(argument))
         case "next": return .command(.nextWindow)
         case "prev": return .command(.previousWindow)
@@ -187,15 +208,15 @@ public enum CommandParser {
         case "clear": return .command(.clear)
         case "bookmarks": return .command(.bookmarks)
         case "bookmark":
-            guard let argument else { return usage() }
+            guard let argument else { return usage }
             return .command(.bookmark(argument))
         case "reconnect": return .command(.reconnect)
         case "sleep":
-            guard let argument, let seconds = Double(argument), seconds >= 0, seconds <= 3600 else { return usage() }
+            guard let argument, let seconds = Double(argument), seconds >= 0, seconds <= 3600 else { return usage }
             return .command(.sleep(seconds))
         case "wait": return .command(.wait)
         default:
-            return .invalid("Unknown command /\(name). Type /help for the list.")
+            return nil
         }
     }
 

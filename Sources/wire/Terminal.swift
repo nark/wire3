@@ -92,7 +92,7 @@ enum Terminal {
     /// Columns and rows of the terminal; 80 by 24 when it cannot be asked.
     static func size() -> (width: Int, height: Int) {
         var window = winsize()
-        #if canImport(Glibc) || canImport(Musl)
+        #if os(Linux) || os(Android)
         let request = UInt(TIOCGWINSZ)
         #else
         // _IOR('t', 104, struct winsize) on Darwin and the BSDs, where the macro is not

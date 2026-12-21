@@ -40,6 +40,8 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     private var refusal: [String]?
     private let refusalLock = NSLock()
     private var loginError: String?
+    /// Requests wire makes on its own at login: a refusal of one of them is not the user's concern.
+    private var quietTransactions: Set<UInt32> = []
     private(set) lazy var transfers = TransferManager(session: self)
 
     /// Called on the main queue when the connection is given up for good.
@@ -246,6 +248,7 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         }
         isOnline = true
         everConnected = true
+        quietTransactions.removeAll()
         backoff.reset()
         var summary = Session.summary(connection.serverInfo)
         summary.keyExchange = connection.usesPostQuantumKeyExchange
@@ -266,6 +269,7 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     func connectionDidReceiveError(connection: Connection, message: P7Message) {
         guard connection === self.connection else { return }
         if debug { Session.dump(message) }
+        if let transaction = message.uint32(forField: "wired.transaction"), quietTransactions.remove(transaction) != nil { return }
         let name = spec.error(forMessage: message)?.name ?? "wired.error"
         deliver(.error(name: name, text: message.string(forField: "wired.error.string") ?? ""))
     }
@@ -315,13 +319,12 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     }
 
     private func translate(_ message: P7Message) -> [ServerEvent] {
+        translateChat(message) ?? translateBoards(message) ?? translateFiles(message) ?? []
+    }
+
+    private func translateChat(_ message: P7Message) -> [ServerEvent]? {
         let chat = message.uint32(forField: "wired.chat.id") ?? 0
         switch message.name ?? "" {
-        case "wired.server_info":
-            var summary = Session.summary(connection?.serverInfo)
-            summary.keyExchange = ""
-            return [.serverInfo(summary)]
-
         case "wired.chat.chat_list":
             return [.chatList(id: chat, name: message.string(forField: "wired.chat.name") ?? "Chat \(chat)")]
         case "wired.chat.chat_list.done":
@@ -362,7 +365,13 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         case "wired.message.broadcast":
             return [.broadcast(userID: message.uint32(forField: "wired.user.id") ?? 0,
                                text: message.string(forField: "wired.message.broadcast") ?? "")]
+        default:
+            return nil
+        }
+    }
 
+    private func translateBoards(_ message: P7Message) -> [ServerEvent]? {
+        switch message.name ?? "" {
         case "wired.board.board_list":
             guard let name = message.string(forField: "wired.board.board") else { return [] }
             return [.boardList(Board(name: name,
@@ -396,6 +405,17 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
                                    subject: message.string(forField: "wired.board.subject") ?? "",
                                    replies: message.uint32(forField: "wired.board.replies") ?? 0,
                                    nick: isReply ? message.string(forField: "wired.user.nick") : nil)]
+        default:
+            return nil
+        }
+    }
+
+    private func translateFiles(_ message: P7Message) -> [ServerEvent]? {
+        switch message.name ?? "" {
+        case "wired.server_info":
+            var summary = Session.summary(connection?.serverInfo)
+            summary.keyExchange = ""
+            return [.serverInfo(summary)]
 
         case "wired.file.file_list":
             guard let path = message.string(forField: "wired.file.path") else { return [] }
@@ -412,7 +432,7 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         case "wired.user.info":
             return [.userInfo(userDetails(message))]
         default:
-            return []
+            return nil
         }
     }
 
@@ -484,11 +504,12 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     /// Sends what the engine asks for. Returns false for a request that is not the
     /// network's to handle.
     func perform(_ request: Request) -> Bool {
-        func message(_ name: String, _ fields: [(String, Any)] = []) {
+        func message(_ name: String, _ fields: [(String, Any)] = [], quiet: Bool = false) {
             guard let connection, connection.isConnected() else { return }
             let message = P7Message(withName: name, spec: spec)
             for (field, value) in fields { message.addParameter(field: field, value: value) }
             _ = connection.send(message: message)
+            if quiet, let transaction = message.uint32(forField: "wired.transaction") { quietTransactions.insert(transaction) }
         }
 
         switch request {
@@ -519,7 +540,7 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         case .getBoards:
             message("wired.board.get_boards")
         case .subscribeBoards:
-            message("wired.board.subscribe_boards")
+            message("wired.board.subscribe_boards", quiet: true)
         case .getThreads(let board):
             message("wired.board.get_threads", [("wired.board.board", board)])
         case .getThread(let id):

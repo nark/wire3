@@ -123,6 +123,15 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(harness.engine.user(id: 8)?.idle, true)
     }
 
+    func testStatusOfSomebodyNotInTheRoomDoesNotAddThem() {
+        let harness = Harness()
+        harness.connect()
+        // The connection a transfer runs on has a number of its own and joins no room.
+        harness.engine.receive(.userStatus(chat: 1, User(id: 50, nick: "me")))
+        XCTAssertEqual(harness.engine.users(inChat: 1).map { $0.id }, [8, 9, 7])
+        XCTAssertEqual(harness.printed, [])
+    }
+
     func testTopic() {
         let harness = Harness()
         harness.connect()
