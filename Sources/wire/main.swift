@@ -36,6 +36,8 @@ func loadSpec(hint: String?) -> P7Spec {
         directory.appendingPathComponent("WiredSwift_WiredSwift.bundle/Contents/Resources/wired.xml").path,
         directory.appendingPathComponent("wired.xml").path,
         directory.appendingPathComponent("../share/wire/wired.xml").standardizedFileURL.path,
+        // The release archives keep the program in lib/wire, two levels below the prefix.
+        directory.appendingPathComponent("../../share/wire/wired.xml").standardizedFileURL.path,
         "/usr/share/wire/wired.xml",
         "/usr/local/share/wire/wired.xml",
         "/opt/homebrew/share/wire/wired.xml"

@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and Test (macOS)
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      SWIFT_BACKTRACE: enable=yes,output-to=stderr,interactive=no
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build
+            ~/.swiftpm
+            ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-swiftpm-${{ hashFiles('Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftpm-
+
+      - name: Swift Version
+        run: swift --version
+
+      - name: Install SwiftLint
+        run: brew install swiftlint
+
+      - name: Lint
+        run: swiftlint lint --reporter github-actions-logging
+
+      - name: Resolve Dependencies
+        run: swift package resolve
+
+      - name: Build wire
+        run: swift build -v --product wire
+
+      - name: Test
+        run: |
+          set -euo pipefail
+          swift test -v --xunit-output .build/test-results.xunit 2>&1 | tee .build/swift-test.log
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          BIN_DIR="$(swift build --show-bin-path)"
+          "$BIN_DIR/wire" --version
+          "$BIN_DIR/wire" --help
+
+      - name: Upload test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swift-test-diagnostics-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: |
+            .build/swift-test.log
+            .build/test-results.xunit
+
+  build-linux:
+    name: Build and Test (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.0-jammy
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: linux-swiftpm-${{ hashFiles('Package.resolved') }}
+          restore-keys: linux-swiftpm-
+
+      - name: Swift Version
+        run: swift --version
+
+      - name: Install Linux dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            liblz4-dev \
+            libsqlite3-dev \
+            libssl-dev \
+            zlib1g-dev
+
+      - name: Resolve Dependencies
+        run: swift package resolve
+
+      - name: Build wire
+        run: swift build --product wire -Xswiftc -DGRDBCUSTOMSQLITE
+
+      - name: Test
+        run: swift test -Xswiftc -DGRDBCUSTOMSQLITE
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN_DIR="$(swift build -Xswiftc -DGRDBCUSTOMSQLITE --show-bin-path)"
+          "$BIN_DIR/wire" --version
+          "$BIN_DIR/wire" --help

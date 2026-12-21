@@ -1,0 +1,187 @@
+name: Build Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: "Marketing version (ex: 3.0-beta.25); must match Sources/WireCore/Version.swift"
+        required: true
+      build_number:
+        description: "Build number (ex: 1); must match Sources/WireCore/Version.swift"
+        required: true
+      wire_commit:
+        description: wire commit SHA (optional)
+        required: false
+      maintainer:
+        description: Debian maintainer field
+        required: true
+        default: Wired Team <team@example.com>
+      depends:
+        description: Debian depends field
+        required: true
+        default: "libc6, ca-certificates, libcurl4, liblz4-1, libsqlite3-0, libssl3, libxml2, zlib1g"
+      rpm_enable:
+        description: Build RPM packages (1/0)
+        required: false
+        default: "1"
+      rpm_release:
+        description: RPM release number
+        required: false
+        default: "1"
+
+jobs:
+  linux:
+    name: Linux packages ${{ matrix.deb_arch }}
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: swift:6.0-jammy
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - deb_arch: amd64
+            runner: ubuntu-latest
+          - deb_arch: arm64
+            runner: ubuntu-24.04-arm
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Mark workspace as safe for Git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Checkout requested commit
+        if: ${{ inputs.wire_commit != '' }}
+        run: git checkout "${{ inputs.wire_commit }}"
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            file \
+            dpkg-dev \
+            rpm \
+            liblz4-dev \
+            libsqlite3-dev \
+            libssl-dev \
+            zlib1g-dev
+
+      - name: Build and package
+        env:
+          WIRE_MARKETING_VERSION: ${{ inputs.marketing_version }}
+          WIRE_BUILD_NUMBER: ${{ inputs.build_number }}
+          WIRE_MAINTAINER: ${{ inputs.maintainer }}
+          WIRE_DEPENDS: ${{ inputs.depends }}
+          WIRE_RPM_ENABLE: ${{ inputs.rpm_enable }}
+          WIRE_RPM_RELEASE: ${{ inputs.rpm_release }}
+        run: bash Scripts/package-linux.sh
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: tar-${{ matrix.deb_arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+      - name: Upload Debian arch artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.deb_arch }}
+          path: dist/*.deb
+          if-no-files-found: error
+
+      - name: Upload RPM arch artifact
+        if: ${{ inputs.rpm_enable == '1' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpm-${{ matrix.deb_arch }}
+          path: dist/*.rpm
+          if-no-files-found: error
+
+  macos:
+    name: macOS binary
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout requested commit
+        if: ${{ inputs.wire_commit != '' }}
+        run: git checkout "${{ inputs.wire_commit }}"
+
+      - name: Build and package
+        env:
+          WIRE_MARKETING_VERSION: ${{ inputs.marketing_version }}
+          WIRE_BUILD_NUMBER: ${{ inputs.build_number }}
+        run: bash Scripts/package-macos.sh
+
+      - name: Upload macOS archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-binary
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  collect:
+    name: Collect packages
+    runs-on: ubuntu-latest
+    needs: [linux, macos]
+    steps:
+      - name: Download Linux archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tar-*
+          path: archives
+          merge-multiple: true
+
+      - name: Download macOS archive
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-binary
+          path: archives
+
+      - name: Upload archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: wire-archives
+          path: archives/*.tar.gz
+          if-no-files-found: error
+
+      - name: Download Debian artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: deb-*
+          path: deb
+          merge-multiple: true
+
+      - name: Upload Debian packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb-packages
+          path: deb/*.deb
+          if-no-files-found: error
+
+      - name: Download RPM artifacts
+        if: ${{ inputs.rpm_enable == '1' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: rpm-*
+          path: rpm
+          merge-multiple: true
+
+      - name: Upload RPM packages
+        if: ${{ inputs.rpm_enable == '1' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-rpm-packages
+          path: rpm/*.rpm
+          if-no-files-found: error
