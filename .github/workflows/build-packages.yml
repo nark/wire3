@@ -13,11 +13,11 @@ on:
         description: wire commit SHA (optional)
         required: false
       maintainer:
-        description: Debian maintainer field (empty: the default of Scripts/package-linux.sh)
+        description: "Debian maintainer field (empty: the default of Scripts/package-linux.sh)"
         required: false
         default: ""
       depends:
-        description: Debian depends field (empty: the default of Scripts/package-linux.sh)
+        description: "Debian depends field (empty: the default of Scripts/package-linux.sh)"
         required: false
         default: ""
       rpm_enable:
