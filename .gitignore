@@ -1,4 +1,12 @@
 .build/
 .swiftpm/
+DerivedData/
+dist/
+out-*/
+.tmp/
+.DS_Store
+xcuserdata/
 *.xcodeproj
-Package.resolved.orig
+
+# Claude Code
+.claude/
