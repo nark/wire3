@@ -1,0 +1,323 @@
+// Downloads and uploads. Each transfer uses a connection of its own, as the protocol
+// requires, on its own thread, and reports its progress to the engine.
+
+import Foundation
+import WireCore
+import WiredSwift
+
+final class TransferManager {
+    private unowned let session: Session
+    private let lock = NSLock()
+    private var nextID = 1
+    private var active = 0
+    /// Where downloads go when no place is given.
+    var downloadDirectory = FileManager.default.currentDirectoryPath
+    /// The least time between two progress reports of one transfer.
+    var reportInterval: TimeInterval = 0.25
+    static let partialSuffix = ".wirepart"
+    private static let ioTimeout: TimeInterval = 120
+
+    init(session: Session) {
+        self.session = session
+    }
+
+    /// True while a transfer is running.
+    var isBusy: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return active > 0
+    }
+
+    private struct Failure: Error {
+        let reason: String
+    }
+
+    private func begin() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        let id = nextID
+        nextID += 1
+        active += 1
+        return id
+    }
+
+    private func end() {
+        lock.lock()
+        active -= 1
+        lock.unlock()
+    }
+
+    static func expand(_ path: String) -> String {
+        let expanded = path == "~" || path.hasPrefix("~/") ? NSHomeDirectory() + path.dropFirst() : path
+        return URL(fileURLWithPath: expanded).standardizedFileURL.path
+    }
+
+    private static func fileSize(_ path: String) -> UInt64 {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+        return (attributes?[.size] as? NSNumber)?.uint64Value ?? 0
+    }
+
+    private static func isDirectory(_ path: String) -> Bool {
+        var directory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
+    }
+
+    // MARK: Download
+
+    func download(remote: String, local: String?, expectedSize: UInt64?) {
+        let name = Format.lastComponent(remote)
+        var destination: String
+        if let local {
+            destination = TransferManager.expand(local)
+            if TransferManager.isDirectory(destination) { destination = (destination as NSString).appendingPathComponent(name) }
+        } else {
+            destination = (TransferManager.expand(downloadDirectory) as NSString).appendingPathComponent(name)
+        }
+        let id = begin()
+        var progress = TransferProgress(id: id, direction: .download, name: name, total: expectedSize ?? 0, destination: destination)
+        session.report(progress)
+
+        let thread = Thread { [self] in
+            defer { end() }
+            do {
+                try runDownload(remote: remote, destination: destination, progress: &progress)
+                progress.state = .finished
+            } catch let failure as Failure {
+                progress.state = .failed(failure.reason)
+            } catch {
+                progress.state = .failed(Session.describe(error))
+            }
+            session.report(progress)
+        }
+        thread.name = "wire.download"
+        thread.start()
+    }
+
+    private func runDownload(remote: String, destination: String, progress: inout TransferProgress) throws {
+        let manager = FileManager.default
+        if manager.fileExists(atPath: destination) {
+            throw Failure(reason: "\(destination) already exists; give another local path, or remove it")
+        }
+        let folder = (destination as NSString).deletingLastPathComponent
+        if !TransferManager.isDirectory(folder) {
+            throw Failure(reason: "the folder \(folder) does not exist")
+        }
+        // What was received by an interrupted download is kept, and continued.
+        let partial = destination + TransferManager.partialSuffix
+        let offset = TransferManager.fileSize(partial)
+
+        let connection = session.makeConnection(interactive: false)
+        try connection.connect(withUrl: session.account.url)
+        defer { connection.disconnect() }
+
+        let request = P7Message(withName: "wired.transfer.download_file", spec: session.protocolSpec)
+        request.addParameter(field: "wired.file.path", value: remote)
+        request.addParameter(field: "wired.transfer.data_offset", value: offset)
+        request.addParameter(field: "wired.transfer.rsrc_offset", value: UInt64(0))
+        guard connection.send(message: request) else { throw Failure(reason: "the request could not be sent") }
+
+        let start = try waitForMessage(named: "wired.transfer.download", on: connection, progress: &progress)
+        var remaining = start.uint64(forField: "wired.transfer.data") ?? 0
+        var resourceRemaining = start.uint64(forField: "wired.transfer.rsrc") ?? 0
+
+        progress.resumedFrom = offset
+        progress.done = offset
+        progress.total = offset + remaining
+        progress.state = .running
+        session.report(progress)
+
+        if !manager.fileExists(atPath: partial) {
+            guard manager.createFile(atPath: partial, contents: nil, attributes: [.posixPermissions: 0o644]) else {
+                throw Failure(reason: "cannot write in \(folder)")
+            }
+        }
+        guard let handle = FileHandle(forWritingAtPath: partial) else { throw Failure(reason: "cannot write \(partial)") }
+        defer { try? handle.close() }
+        handle.seekToEndOfFile()
+
+        var meter = SpeedMeter()
+        var lastReport = Date()
+        while remaining > 0 {
+            let data = try connection.socket.readOOB(timeout: TransferManager.ioTimeout)
+            // The server must not send more than it announced.
+            let accepted = UInt64(data.count) > remaining ? data.prefix(Int(remaining)) : data
+            handle.write(accepted)
+            remaining -= UInt64(accepted.count)
+            progress.done += UInt64(accepted.count)
+            meter.add(accepted.count)
+            if Date().timeIntervalSince(lastReport) >= reportInterval, remaining > 0 {
+                lastReport = Date()
+                progress.speed = meter.speed
+                session.report(progress)
+            }
+        }
+        // A resource fork has no place on this side: read and dropped.
+        while resourceRemaining > 0 {
+            let data = try connection.socket.readOOB(timeout: TransferManager.ioTimeout)
+            resourceRemaining -= min(resourceRemaining, UInt64(data.count))
+        }
+        try? handle.close()
+        progress.speed = meter.speed
+
+        if manager.fileExists(atPath: destination) {
+            throw Failure(reason: "\(destination) appeared meanwhile; the download is kept as \(partial)")
+        }
+        do {
+            try manager.moveItem(atPath: partial, toPath: destination)
+        } catch {
+            throw Failure(reason: "cannot rename \(partial): \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: Upload
+
+    func upload(local: String, remoteDirectory: String) {
+        let source = TransferManager.expand(local)
+        let name = (source as NSString).lastPathComponent
+        let remote = Format.remotePath(name, relativeTo: remoteDirectory)
+        let id = begin()
+        var progress = TransferProgress(id: id, direction: .upload, name: name, destination: remote)
+        session.report(progress)
+
+        let thread = Thread { [self] in
+            defer { end() }
+            do {
+                try runUpload(source: source, remote: remote, progress: &progress)
+                progress.state = .finished
+            } catch let failure as Failure {
+                progress.state = .failed(failure.reason)
+            } catch {
+                progress.state = .failed(Session.describe(error))
+            }
+            session.report(progress)
+        }
+        thread.name = "wire.upload"
+        thread.start()
+    }
+
+    private func runUpload(source: String, remote: String, progress: inout TransferProgress) throws {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: source) else { throw Failure(reason: "\(source) does not exist") }
+        if TransferManager.isDirectory(source) {
+            throw Failure(reason: "\(source) is a folder: uploading a whole folder is not handled yet")
+        }
+        guard manager.isReadableFile(atPath: source), let handle = FileHandle(forReadingAtPath: source) else {
+            throw Failure(reason: "\(source) cannot be read")
+        }
+        defer { try? handle.close() }
+        let size = TransferManager.fileSize(source)
+        progress.total = size
+
+        let connection = session.makeConnection(interactive: false)
+        try connection.connect(withUrl: session.account.url)
+        defer { connection.disconnect() }
+
+        let request = P7Message(withName: "wired.transfer.upload_file", spec: session.protocolSpec)
+        request.addParameter(field: "wired.file.path", value: remote)
+        request.addParameter(field: "wired.transfer.data_size", value: size)
+        request.addParameter(field: "wired.transfer.rsrc_size", value: UInt64(0))
+        if manager.isExecutableFile(atPath: source) {
+            request.addParameter(field: "wired.file.executable", value: true)
+        }
+        guard connection.send(message: request) else { throw Failure(reason: "the request could not be sent") }
+
+        // The server says where to start: after what it already holds of an interrupted upload.
+        let ready = try waitForMessage(named: "wired.transfer.upload_ready", on: connection, progress: &progress)
+        let offset = min(size, ready.uint64(forField: "wired.transfer.data_offset") ?? 0)
+        var remaining = size - offset
+
+        let upload = P7Message(withName: "wired.transfer.upload", spec: session.protocolSpec)
+        upload.addParameter(field: "wired.file.path", value: remote)
+        upload.addParameter(field: "wired.transfer.data", value: remaining)
+        upload.addParameter(field: "wired.transfer.rsrc", value: UInt64(0))
+        upload.addParameter(field: "wired.transfer.finderinfo", value: Data(count: 32).base64EncodedData())
+        guard connection.send(message: upload) else { throw Failure(reason: "the upload could not be started") }
+
+        progress.resumedFrom = offset
+        progress.done = offset
+        progress.state = .running
+        session.report(progress)
+
+        handle.seek(toFileOffset: offset)
+        var meter = SpeedMeter()
+        var lastReport = Date()
+        while remaining > 0 {
+            let wanted = Int(min(remaining, 64 * 1024))
+            let chunk = handle.readData(ofLength: wanted)
+            if chunk.isEmpty { throw Failure(reason: "\(source) became shorter while it was sent") }
+            try connection.socket.writeOOB(data: chunk, timeout: TransferManager.ioTimeout)
+            remaining -= UInt64(chunk.count)
+            progress.done += UInt64(chunk.count)
+            meter.add(chunk.count)
+            if Date().timeIntervalSince(lastReport) >= reportInterval, remaining > 0 {
+                lastReport = Date()
+                progress.speed = meter.speed
+                session.report(progress)
+            }
+        }
+        progress.speed = meter.speed
+    }
+
+    // MARK: Protocol
+
+    /// Reads until the awaited message: a place in the queue is reported, a ping answered,
+    /// an error ends the transfer.
+    private func waitForMessage(named name: String, on connection: Connection, progress: inout TransferProgress) throws -> P7Message {
+        let spec = session.protocolSpec
+        let deadline = Date().addingTimeInterval(3600)
+        var silentReads = 0
+        while Date() < deadline {
+            let message: P7Message
+            do {
+                message = try connection.readMessage()
+                silentReads = 0
+            } catch {
+                // A read gives up after some seconds of silence: while queued, silence is normal.
+                silentReads += 1
+                guard connection.isConnected(), case .queued = progress.state, silentReads < 360 else {
+                    throw Failure(reason: "the server did not answer (\(Session.describe(error)))")
+                }
+                continue
+            }
+            switch message.name ?? "" {
+            case name:
+                return message
+            case "wired.transfer.queue":
+                let position = Int(message.uint32(forField: "wired.transfer.queue_position") ?? 0)
+                if position > 0 {
+                    progress.state = .queued(position: position)
+                    session.report(progress)
+                }
+            case "wired.send_ping":
+                let reply = P7Message(withName: "wired.ping", spec: spec)
+                if let transaction = message.uint32(forField: "wired.transaction") {
+                    reply.addParameter(field: "wired.transaction", value: transaction)
+                }
+                _ = connection.socket.write(reply)
+            case "wired.error":
+                let errorName = spec.error(forMessage: message)?.name ?? "wired.error"
+                let short = errorName.replacingOccurrences(of: "wired.error.", with: "").replacingOccurrences(of: "_", with: " ")
+                let detail = message.string(forField: "wired.error.string") ?? ""
+                throw Failure(reason: "the server refused: \(short)" + (detail.isEmpty || detail == errorName ? "" : " (\(TextWidth.sanitize(detail)))"))
+            default:
+                continue
+            }
+        }
+        throw Failure(reason: "still queued after an hour, given up")
+    }
+}
+
+/// Average speed since the start of a transfer.
+struct SpeedMeter {
+    private let start = Date()
+    private var bytes = 0
+
+    mutating func add(_ count: Int) {
+        bytes += count
+    }
+
+    var speed: Double {
+        let elapsed = Date().timeIntervalSince(start)
+        return elapsed > 0.05 ? Double(bytes) / elapsed : 0
+    }
+}
