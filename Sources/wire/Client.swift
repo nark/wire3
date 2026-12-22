@@ -16,7 +16,7 @@ final class Client {
     var onSleep: ((Double) -> Void)?
     var onWaitTransfers: (() -> Void)?
 
-    init(spec: P7Spec, account: Account, trust: TrustStore, config: WireConfig, paths: ConfigPaths, options: Options) {
+    init(spec: P7Spec, account: Account, trust: KnownServerIdentities, config: WireConfig, paths: ConfigPaths, options: Options) {
         self.config = config
         self.paths = paths
         let engine = self.engine

@@ -123,9 +123,9 @@ let nick = options.nick ?? bookmark?.nick ?? config.nick ?? (systemUser.isEmpty 
 let account = Account(host: target.host, port: target.port, login: target.login ?? "guest", password: target.password ?? "",
                       nick: nick, status: options.status ?? config.status ?? "")
 
-let trust = TrustStore(fileURL: paths.knownServersFile)
-if let problem = trust.loadError {
-    fail("\(problem). Server identities cannot be checked: fix or remove the file.")
+let trust = KnownServerIdentities(fileURL: paths.knownServersFile)
+if trust.isUnreadable {
+    fail("cannot read \(trust.fileURL.path): it is not a JSON object of strings. Server identities cannot be checked: fix or remove the file.")
 }
 
 // The library logs on standard output; only its errors are of interest here.

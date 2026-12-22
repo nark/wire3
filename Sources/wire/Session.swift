@@ -26,7 +26,7 @@ struct Account {
 final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     private let spec: P7Spec
     private(set) var account: Account
-    private let trust: TrustStore
+    private let trust: KnownServerIdentities
     /// Events for the engine, always given on the main queue.
     private let deliver: (ServerEvent) -> Void
     private let debug: Bool
@@ -48,7 +48,7 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     var onGiveUp: (() -> Void)?
     private(set) var isOnline = false
 
-    init(spec: P7Spec, account: Account, trust: TrustStore, debug: Bool, deliver: @escaping (ServerEvent) -> Void) {
+    init(spec: P7Spec, account: Account, trust: KnownServerIdentities, debug: Bool, deliver: @escaping (ServerEvent) -> Void) {
         self.spec = spec
         self.account = account
         self.trust = trust
@@ -106,37 +106,27 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     private func installTrustHandlers(on connection: Connection) {
         let host = account.host
         let port = account.port
-        let store = trust
         let file = trust.fileURL.path
-        connection.serverTrustHandler = { [weak self] fingerprint, _, _ in
-            switch store.decide(fingerprint: fingerprint, host: host, port: port) {
-            case .known:
-                return true
-            case .recorded:
+        let handlers = trust.handlers(host: host, port: port) { [weak self] event in
+            switch event {
+            case .recorded(.classical, let fingerprint), .updated(.classical, let fingerprint):
                 self?.notice("First connection to \(host):\(port): its identity was recorded (\(fingerprint)).")
-                return true
+            case .recorded(.postQuantum, let fingerprint), .updated(.postQuantum, let fingerprint):
+                self?.notice("The post-quantum identity of \(host):\(port) was recorded (\(fingerprint)).")
             case .withoutIdentity:
                 self?.notice("\(host):\(port) does not prove its identity (older server): nothing can be remembered.")
-                return true
-            case .refused(let recorded):
-                self?.refuse(TrustStore.refusalExplanation(host: host, port: port, shown: fingerprint, recorded: recorded,
-                                                           postQuantum: false, file: file))
-                return false
+            case .refused(let kind, let shown, let recorded):
+                self?.refuse(ServerRefusal.explanation(host: host, port: port, shown: shown, recorded: recorded,
+                                                       postQuantum: kind == .postQuantum, file: file))
+            case .unreadable:
+                self?.refuse(["\(file) cannot be read: the identity of \(host):\(port) cannot be checked. Fix or remove the file."])
+            case .notSaved(let reason):
+                self?.notice("The identity of \(host):\(port) could not be saved in \(file): \(reason) "
+                    + "It is accepted for now, and will not be recognised next time.")
             }
         }
-        connection.postQuantumTrustHandler = { [weak self] fingerprint in
-            switch store.decidePostQuantum(fingerprint: fingerprint, host: host, port: port) {
-            case .known, .withoutIdentity:
-                return true
-            case .recorded:
-                self?.notice("Its post-quantum identity was recorded (\(fingerprint ?? "")).")
-                return true
-            case .refused(let recorded):
-                self?.refuse(TrustStore.refusalExplanation(host: host, port: port, shown: fingerprint ?? "", recorded: recorded,
-                                                           postQuantum: true, file: file))
-                return false
-            }
-        }
+        connection.serverTrustHandler = handlers.identity
+        connection.postQuantumTrustHandler = handlers.postQuantum
     }
 
     private func notice(_ text: String) {
