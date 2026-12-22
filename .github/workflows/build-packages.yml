@@ -28,6 +28,10 @@ on:
         description: RPM release number
         required: false
         default: "1"
+      macos_enable:
+        description: "Build the macOS archive (1/0); 0 when it is built elsewhere, as distribute.sh does"
+        required: false
+        default: "1"
 
 jobs:
   linux:
@@ -106,6 +110,7 @@ jobs:
 
   macos:
     name: macOS binary
+    if: ${{ inputs.macos_enable != '0' }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -135,6 +140,8 @@ jobs:
     name: Collect packages
     runs-on: ubuntu-latest
     needs: [linux, macos]
+    # A macOS job left out on purpose does not stop the collection; one that failed does.
+    if: ${{ !cancelled() && needs.linux.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
     steps:
       - name: Download Linux archives
         uses: actions/download-artifact@v4
@@ -144,6 +151,7 @@ jobs:
           merge-multiple: true
 
       - name: Download macOS archive
+        if: ${{ needs.macos.result == 'success' }}
         uses: actions/download-artifact@v4
         with:
           name: macos-binary
