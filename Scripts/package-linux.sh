@@ -10,7 +10,8 @@
 # no group-writable folder).
 #
 # The packages carry the Swift runtime libraries. From the system they need
-# the libraries of the Depends field below, and glibc 2.35 or later because
+# the libraries of the Depends field below (and libxml2, of which the packages carry a
+# spare copy), and glibc 2.35 or later because
 # the runtime is the one of Ubuntu 22.04 (Ubuntu 22.04+, Debian 12+, Fedora 36+).
 #
 # Optional environment variables:
@@ -39,7 +40,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MAINTAINER="${WIRE_MAINTAINER:-Wired Team <team@example.com>}"
 # What ldd shows beside the libraries shipped in the package: SQLite and the TLS
 # library are compiled in, and nothing uses libcurl.
-DEPENDS="${WIRE_DEPENDS:-libc6 (>= 2.35), libgcc-s1, libstdc++6, liblz4-1, libxml2, zlib1g}"
+DEPENDS="${WIRE_DEPENDS:-libc6 (>= 2.35), libgcc-s1, libstdc++6, liblz4-1, zlib1g}"
 RPM_ENABLE="${WIRE_RPM_ENABLE:-1}"
 RPM_RELEASE="${WIRE_RPM_RELEASE:-1}"
 
@@ -77,6 +78,21 @@ if [[ ${#SWIFT_DEPS[@]} -eq 0 ]]; then
     exit 1
 fi
 
+XML_LIB="$(ldd "$BIN_PATH" | awk '$1 == "libxml2.so.2" {print $3}')"
+if [[ -z "$XML_LIB" ]]; then
+    echo "error: libxml2.so.2 not found" >&2
+    exit 1
+fi
+mapfile -t XML_LIBS < <(ldd "$XML_LIB" | awk '$1 ~ /^lib(icuuc|icudata|lzma)\.so/ {print $3}')
+
+# The libraries for the program found under $1. The libxml2 of the system, which the system
+# keeps up to date, is preferred; the copy of the package is for systems without a usable one.
+FIND_LIBRARIES='for folder in /usr/lib/$(uname -m)-linux-gnu /usr/lib64 /usr/lib; do
+    [ -e "$folder/libxml2.so.2" ] && found=1
+done
+[ -n "${found:-}" ] || libraries="$libraries:$libraries/compat"
+export LD_LIBRARY_PATH="$libraries${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"'
+
 # ── Version: what the binary says is what is packaged ─────────────────
 VERSION_LINE="$("$BIN_PATH" --version)"                 # "wire 3.0-beta.25 (1)"
 MARKETING="$(echo "$VERSION_LINE" | awk '{print $2}')"
@@ -107,6 +123,9 @@ stage() {
     chmod 0755 "$prefix/lib/wire/wire-bin"
     cp "${SWIFT_DEPS[@]}" "$prefix/lib/wire/"
     chmod 0644 "$prefix/lib/wire/"*.so*
+    # A spare libxml2, for systems that only have a later one (Ubuntu 26.04).
+    mkdir -p "$prefix/lib/wire/compat"
+    install -m 0644 "$XML_LIB" "${XML_LIBS[@]}" "$prefix/lib/wire/compat/"
     cp "$SPEC_SOURCE" "$prefix/share/wire/wired.xml"
     chmod 0644 "$prefix/share/wire/wired.xml"
     printf '%s\n' "$launcher" > "$prefix/bin/wire"
@@ -127,7 +146,8 @@ while [ -L "$self" ]; do
     esac
 done
 here="$(cd "$(dirname "$self")/.." && pwd)"
-export LD_LIBRARY_PATH="$here/lib/wire${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+libraries="$here/lib/wire"
+'"$FIND_LIBRARIES"'
 exec "$here/lib/wire/wire-bin" "$@"'
 cp "$ROOT_DIR/README.md" "$ROOT_DIR/LICENSE" "$ROOT_DIR/CHANGELOG.md" "$TAR_STAGE/"
 "$TAR_STAGE/bin/wire" --version
@@ -137,7 +157,8 @@ tar -C "$WORK_DIR" -czf "$OUT_DIR/$TAR_NAME.tar.gz" "$TAR_NAME"
 DEB_NAME="wire_${PACKAGE_VERSION}_${DEB_ARCH}.deb"
 DEB_STAGE="$WORK_DIR/deb-stage"
 SYSTEM_LAUNCHER='#!/bin/sh
-export LD_LIBRARY_PATH="/usr/lib/wire${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+libraries=/usr/lib/wire
+'"$FIND_LIBRARIES"'
 exec /usr/lib/wire/wire-bin "$@"'
 stage "$DEB_STAGE/usr" "$SYSTEM_LAUNCHER"
 mkdir -p "$DEB_STAGE/DEBIAN" "$DEB_STAGE/usr/share/doc/wire"
@@ -152,6 +173,7 @@ printf '%s\n' \
     "Architecture: ${DEB_ARCH}" \
     "Maintainer: ${MAINTAINER}" \
     "Depends: ${DEPENDS}" \
+    "Recommends: libxml2" \
     "Homepage: https://github.com/nark/wire3" \
     "Description: terminal client for Wired 3 servers" \
     " wire is an interactive text-mode client for the Wired 3 protocol: public" \
@@ -190,7 +212,15 @@ if [[ "$RPM_ENABLE" == "1" ]]; then
     stage "$RPM_ROOT/usr" "$SYSTEM_LAUNCHER"
     tar -C "$RPM_ROOT" -czf "$RPMBUILD_DIR/SOURCES/rootfs.tar.gz" .
 
+    # The libraries of the package are its own business: announced to the system, another
+    # program could be told that it has a libxml2.
+    OWN_LIBS="$(cd "$RPM_ROOT/usr/lib/wire" && find . -name '*.so*' -printf '%f\n' | sort -u | sed 's/\./\\\\./g; s/+/\\\\+/g' | paste -sd '|' -)"
     {
+        echo '%global debug_package %{nil}'
+        echo '%global _build_id_links none'
+        echo '%global __provides_exclude_from ^/usr/lib/wire/.*$'
+        echo '%global __requires_exclude_from ^/usr/lib/wire/compat/.*$'
+        printf '%%global __requires_exclude ^(%s)[(]\n' "$OWN_LIBS"
         echo "Name:           wire"
         echo "Version:        ${PACKAGE_VERSION}"
         echo "Release:        ${RPM_RELEASE}"
@@ -199,6 +229,7 @@ if [[ "$RPM_ENABLE" == "1" ]]; then
         echo "URL:            https://github.com/nark/wire3"
         echo "BuildArch:      ${RPM_ARCH}"
         echo "Source0:        rootfs.tar.gz"
+        echo "Recommends:     libxml2.so.2()(64bit)"
         echo ""
         echo "%description"
         echo "wire is an interactive text-mode client for the Wired 3 protocol: public"
@@ -226,6 +257,10 @@ if [[ "$RPM_ENABLE" == "1" ]]; then
         --define "dist %{nil}"
     cp "$RPMBUILD_DIR/RPMS/$RPM_ARCH/"*.rpm "$OUT_DIR/$RPM_NAME"
     file "$OUT_DIR/$RPM_NAME" | grep -Eq "${RPM_ARCH}|x86-64|RPM"
+    if rpm -qp --provides "$OUT_DIR/$RPM_NAME" | grep '\.so'; then
+        echo "error: the RPM announces its private libraries" >&2
+        exit 1
+    fi
 fi
 
 ls -l "$OUT_DIR"
