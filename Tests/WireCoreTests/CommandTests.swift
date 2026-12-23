@@ -51,6 +51,8 @@ final class CommandParserTests: XCTestCase {
     func testPost() {
         XCTAssertEqual(CommandParser.parse("/post General | Hello | First line | with a bar"),
                        .command(.post(board: "General", subject: "Hello", text: "First line | with a bar")))
+        XCTAssertEqual(CommandParser.parse("/postfile General | Hello | ~/a file.md"),
+                       .command(.postFile(board: "General", subject: "Hello", path: "~/a file.md")))
         XCTAssertEqual(CommandParser.parse("/post General | Hello"), .invalid("Usage: /post <board or number> | <subject> | <text>"))
         XCTAssertEqual(CommandParser.parse("/post General |  | text"), .invalid("Usage: /post <board or number> | <subject> | <text>"))
     }

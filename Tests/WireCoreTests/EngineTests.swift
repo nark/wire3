@@ -323,6 +323,31 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(harness.requests, [.addThread(board: "Welcome", subject: "A subject", text: "Some text"), .getThreads(board: "Welcome")])
     }
 
+    func testThreadFromAFile() throws {
+        let harness = Harness()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("wire-post-\(UUID().uuidString).md")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try "First line | with a bar\n\n- été\n".write(to: file, atomically: true, encoding: .utf8)
+        harness.type("/postfile Welcome | News | \(file.path)")
+        XCTAssertEqual(harness.requests, [], "nothing before the connection")
+
+        harness.connect()
+        harness.requests.removeAll()
+        harness.type("/postfile Welcome | News | \(file.path)")
+        XCTAssertEqual(harness.requests, [.addThread(board: "Welcome", subject: "News", text: "First line | with a bar\n\n- été"),
+                                          .getThreads(board: "Welcome")])
+
+        // Nothing is sent of a file that is missing, empty, binary or far too long.
+        harness.requests.removeAll()
+        harness.type("/postfile Welcome | News | \(file.path).none")
+        for content in [Data(), Data(" \n".utf8), Data([0xFF, 0xFE, 0x00]), Data(repeating: 65, count: PostFile.largestSize + 1)] {
+            try content.write(to: file)
+            harness.type("/postfile Welcome | News | \(file.path)")
+            XCTAssertTrue(harness.lastPrinted.contains("!!"), harness.lastPrinted)
+        }
+        XCTAssertEqual(harness.requests, [])
+    }
+
     func testBoardNoticesGoToTheBoardsView() {
         let harness = Harness()
         harness.connect()

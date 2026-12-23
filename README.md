@@ -226,6 +226,7 @@ Pasted text is entered as one line; its line breaks become spaces.
 | `/read <number>` | Read a thread |
 | `/reply <text>` | Reply in the thread shown |
 | `/post <board or number> \| <subject> \| <text>` | Start a thread |
+| `/postfile <board or number> \| <subject> \| <local path>` | Start a thread with the content of a text file, for a text of several lines |
 | `/files [path or number]` | List a folder |
 | `/cd <path, number or ..>` | Change folder |
 | `/info [path or number]` | Information about a file; without argument, about the server |

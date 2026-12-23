@@ -353,6 +353,12 @@ extension Engine {
             requestedBoard = name
             pendingThreads = []
             send(.getThreads(board: name))
+        case .postFile(let board, let subject, let path):
+            guard requireOnline() else { return true }
+            switch PostFile.read(path) {
+            case .success(let text): return runBoards(.post(board: board, subject: subject, text: text))
+            case .failure(let problem): fail(problem.description)
+            }
         default:
             return false
         }

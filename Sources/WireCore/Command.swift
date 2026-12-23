@@ -21,6 +21,7 @@ public enum Command: Equatable {
     case read(String)
     case reply(String)
     case post(board: String, subject: String, text: String)
+    case postFile(board: String, subject: String, path: String)
     case files(String?)
     case changeDirectory(String)
     case fileInfo(String)
@@ -78,6 +79,8 @@ public enum CommandParser {
         CommandHelp(name: "read", aliases: ["r"], usage: "/read <number>", summary: "Read a thread of the list shown"),
         CommandHelp(name: "reply", aliases: [], usage: "/reply <text>", summary: "Post a reply in the thread being read"),
         CommandHelp(name: "post", aliases: [], usage: "/post <board or number> | <subject> | <text>", summary: "Start a new thread"),
+        CommandHelp(name: "postfile", aliases: [], usage: "/postfile <board or number> | <subject> | <local path>",
+                    summary: "Start a new thread with the content of a text file"),
         CommandHelp(name: "files", aliases: ["ls", "f"], usage: "/files [path or number]", summary: "Show the files view and list a folder"),
         CommandHelp(name: "cd", aliases: [], usage: "/cd <path, number or ..>", summary: "Go to a folder and list it"),
         CommandHelp(name: "info", aliases: ["stat"], usage: "/info [path or number]", summary: "Server information, or details of a file"),
@@ -172,10 +175,11 @@ public enum CommandParser {
         case "reply":
             guard let argument else { return usage }
             return .command(.reply(argument))
-        case "post":
+        case "post", "postfile":
             let parts = rest.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map { trim(String($0)) }
             guard parts.count == 3, !parts.contains(where: { $0.isEmpty }) else { return usage }
-            return .command(.post(board: parts[0], subject: parts[1], text: parts[2]))
+            return .command(name == "post" ? .post(board: parts[0], subject: parts[1], text: parts[2])
+                                                 : .postFile(board: parts[0], subject: parts[1], path: parts[2]))
         case "files": return .command(.files(argument))
         case "cd":
             guard let argument else { return usage }
