@@ -60,11 +60,15 @@ jobs:
           New-NetFirewallRule -DisplayName 'Trial server' -Direction Inbound -Protocol TCP -LocalPort $env:TRIAL_PORT -Action Block | Out-Null
           wsl --status
           if ($LASTEXITCODE -ne 0) {
-            Get-WindowsOptionalFeature -Online | Where-Object FeatureName -match 'Linux|VirtualMachinePlatform' | Format-Table FeatureName, State
-            wsl --install --no-distribution --enable-wsl1 --web-download
-            Write-Host "wsl --install: $LASTEXITCODE"
+            # Windows has the feature, but not the program: the one Microsoft publishes.
+            $installer = Join-Path $env:RUNNER_TEMP 'wsl.msi'
+            Invoke-WebRequest -Uri 'https://github.com/microsoft/WSL/releases/download/3.0.5/wsl.3.0.5.0.arm64.msi' -OutFile $installer
+            if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne '0596d4e3f4df1d7c78eed39ac83576863a9fd663c90fac35f76ba7d2c8d79157') { throw 'Not the expected installer' }
+            $process = Start-Process msiexec -ArgumentList '/i', $installer, '/quiet', '/norestart' -Wait -PassThru
+            Write-Host "Installer: $($process.ExitCode)"
             wsl --status
           }
+          wsl --version
           $image = Join-Path $env:RUNNER_TEMP 'linux.tar.gz'
           Invoke-WebRequest -Uri 'https://cloud-images.ubuntu.com/wsl/jammy/20250318/ubuntu-jammy-wsl-${{ matrix.linux }}-ubuntu22.04lts.rootfs.tar.gz' -OutFile $image
           if ((Get-FileHash $image -Algorithm SHA256).Hash -ne '${{ matrix.linux_sha256 }}') { throw 'Not the expected image' }
@@ -73,14 +77,28 @@ jobs:
           wsl -d trial -- uname -srm
           if ($LASTEXITCODE -ne 0) { throw "wsl: $LASTEXITCODE" }
 
-      # Bounded inside Linux too: the end of a step does not always end what runs there.
       - name: Install the server
-        shell: bash
-        timeout-minutes: 12
+        shell: pwsh
+        timeout-minutes: 14
         run: |
-          set -euo pipefail
-          echo 'echo "scripts are read from standard input"' | wsl -d trial -- timeout 30 bash -s
-          wsl -d trial -- timeout -k 10 600 bash -x -s < Scripts/install-trial-server.sh
+          function Run($what, $arguments, $source, $seconds) {
+            $files = 'in', 'out', 'err' | ForEach-Object { Join-Path $env:RUNNER_TEMP "linux.$_" }
+            Copy-Item $source $files[0]
+            $process = Start-Process wsl -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardInput $files[0] -RedirectStandardOutput $files[1] -RedirectStandardError $files[2]
+            $null = $process.Handle
+            $ended = $process.WaitForExit($seconds * 1000)
+            Write-Host "== ${what}: $(if ($ended) { "status $($process.ExitCode)" } else { 'no end' })"
+            Get-Content $files[1], $files[2] -Tail 60
+            if (-not $ended) { Stop-Process -Id $process.Id -Force }
+            return
+          }
+          $hello = Join-Path $env:RUNNER_TEMP 'hello.sh'
+          Set-Content $hello "echo read from standard input`n" -NoNewline
+          Run 'command' '-d trial -- echo hello' $hello 40
+          Run 'standard input' '-d trial -- bash -s' $hello 40
+          Run 'installation' '-d trial -- timeout -k 10 500 bash -x -s' 'Scripts/install-trial-server.sh' 540
+          Run 'processes' '-d trial -- ps axf' $hello 40
+          Run 'version' '-d trial -- wired3 --version' $hello 40
 
       - name: Install Swift
         shell: pwsh
