@@ -130,15 +130,26 @@ END
         return self.remote.run(f"cat '{self.folder}/wired.log' 2>/dev/null || true")
 
     def start(self):
-        before = self.log().count("listening on port")
-        self.remote.start(f"cd '{self.folder}' && wired3 --working-directory '{self.folder}' --spec /usr/share/wired3/wired.xml > /dev/null 2> errors\n"
-                          "echo \"ended with status $?\" >> errors\n")
-        for _ in range(60):
-            log = self.log()
-            if log.count("listening on port") > before:
-                return log
-            time.sleep(0.5)
-        state = self.remote.run(f"tail -c 3000 '{self.folder}/errors'; ps ax; ls -la '{self.folder}'", required=False)
+        """On version 1 of WSL, which only imitates Linux, the server sometimes ends by itself while it
+        starts. It is started again, and this is said: the trial is about the client."""
+        log = self.log()
+        for attempt in range(10):
+            before = log.count("listening on port")
+            self.remote.start(f"cd '{self.folder}' && wired3 --working-directory '{self.folder}' --spec /usr/share/wired3/wired.xml > /dev/null 2> errors\n"
+                              "echo \"ended with status $?\" > ended\n")
+            for _ in range(60):
+                time.sleep(0.5)
+                log = self.log()
+                ended = self.remote.run(f"cat '{self.folder}/ended' 2>/dev/null || true").strip()
+                if ended:
+                    break
+                if log.count("listening on port") > before:
+                    return log
+            if not ended:
+                break
+            show(f"  note    the server {ended} while it started (attempt {attempt + 1})")
+            self.remote.run(f"rm -f '{self.folder}/ended'")
+        state = self.remote.run(f"tail -c 3000 '{self.folder}/errors'; ps ax", required=False)
         raise RuntimeError("the server does not start: " + re.sub(r"PASSWORD: \S+", "PASSWORD: ********", log)[-1500:] + state)
 
     def logins(self):
@@ -149,6 +160,8 @@ END
 kill $pid || exit 1
 for i in $(seq 40); do kill -0 $pid 2>/dev/null || exit 0; sleep 0.25; done
 kill -9 $pid; sleep 1; rm -f '{self.folder}/wired3.pid'""")
+        wait_until(lambda: self.remote.run(f"cat '{self.folder}/ended' 2>/dev/null || true").strip())
+        self.remote.run(f"rm -f '{self.folder}/ended'")
 
     def sha256(self, path):
         return self.remote.run(f"sha256sum < '{self.folder}/files{path}'", required=False).split(" ")[0].strip()
