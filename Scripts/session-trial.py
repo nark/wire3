@@ -170,8 +170,13 @@ kill -9 $pid; sleep 1; rm -f '{self.folder}/wired3.pid'""")
 class Wire:
     """One run of the program under test: lines in, lines out."""
 
+    alone = False  # with nothing but Windows in its path
+
     def __init__(self, program, address, home, secret, arguments=()):
         environment = dict(os.environ, WIRE_PASSWORD=secret, XDG_CONFIG_HOME=home)
+        if Wire.alone:
+            windows = os.environ["SystemRoot"]
+            environment["PATH"] = f"{windows}\\System32;{windows}"
         self.process = subprocess.Popen([program, "--batch", *arguments, address], env=environment,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.lines = []
@@ -251,6 +256,32 @@ def is_private(path):
     entries = re.findall(r"([^\\\s:]+):\S*\(F\)", text)
     user = subprocess.run(["whoami"], stdout=subprocess.PIPE).stdout.decode(errors="replace").strip().split("\\")[-1]
     return [entry.lower() for entry in entries] == [user.lower()] and "(I)" not in text
+
+
+def check_libraries(process, folder):
+    """Every library loaded comes with the program or is a part of Windows, whatever else this machine has."""
+    text = subprocess.run(["powershell", "-NoProfile", "-Command",
+                           f"(Get-Process -Id {process.pid}).Modules | "
+                           "ForEach-Object { $_.FileName + '|' + $_.FileVersionInfo.ProductName }"],
+                          stdout=subprocess.PIPE).stdout.decode(errors="replace")
+    # The file system of Windows makes no difference of case, and may give short names.
+    folder = os.path.realpath(folder).lower() + os.sep
+    windows = os.environ["SystemRoot"].lower() + os.sep
+    own, strangers, count = [], [], 0
+    for line in text.splitlines():
+        path, _, product = line.strip().partition("|")
+        if not path:
+            continue
+        count += 1
+        if os.path.realpath(path).lower().startswith(folder):
+            own.append(os.path.basename(path))
+        elif not (path.lower().startswith(windows) and "Windows" in product):
+            strangers.append(line.strip())
+    show(f"          {len(own)} files of the package loaded, {count - len(own) - len(strangers)} of Windows")
+    check("no library comes from elsewhere", not strangers, "; ".join(strangers))
+    present = {name.lower() for name in os.listdir(folder) if name.lower().endswith((".dll", ".exe"))}
+    missing = present - {name.lower() for name in own}
+    check("every library of the package is used", bool(own) and not missing, ", ".join(sorted(missing)))
 
 
 def digest(path):
@@ -356,6 +387,8 @@ def first_session(options, server, home, work):
             kept = os.path.join(incoming, local if WINDOWS else name)
             check(f"{name} is saved as {os.path.basename(kept)}", digest(kept) == hashlib.sha256(name.encode()).hexdigest())
 
+        if options.package:
+            check_libraries(wire.process, os.path.dirname(options.wire))
         wire.send("/bookmark trial")
         check("saves a bookmark", wire.expect(r"Bookmark \"trial\" saved") is not None)
         wire.send("/quit")
@@ -407,6 +440,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--wire", help="the program to try; without it, only the server is started and stopped")
     parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--package", action="store_true",
+                        help="Windows: the program must do with the libraries beside it")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--megabytes", type=int, default=40)
     parser.add_argument("--repeat", type=int, default=2, help="more downloads of the large file")
@@ -419,6 +454,7 @@ def main():
 
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
+    Wire.alone = options.package
     if options.wire:
         options.wire = os.path.abspath(options.wire)
     work = tempfile.mkdtemp(prefix="wire-trial-")

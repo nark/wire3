@@ -50,53 +50,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # A real server, the published one, in a Linux of this machine. Nothing outside can reach it.
-      # Before Swift: it is quick, and tells at once whether this machine can.
-      - name: Start Linux
-        shell: pwsh
-        timeout-minutes: 10
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:WSL_UTF8 = '1'
-          New-NetFirewallRule -DisplayName 'Trial server' -Direction Inbound -Protocol TCP -LocalPort $env:TRIAL_PORT -Action Block | Out-Null
-          wsl --status
-          if ($LASTEXITCODE -ne 0) {
-            # Windows has the feature, but not the program: the one Microsoft publishes.
-            $installer = Join-Path $env:RUNNER_TEMP 'wsl.msi'
-            Invoke-WebRequest -Uri 'https://github.com/microsoft/WSL/releases/download/3.0.5/wsl.3.0.5.0.arm64.msi' -OutFile $installer
-            if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne '0596d4e3f4df1d7c78eed39ac83576863a9fd663c90fac35f76ba7d2c8d79157') { throw 'Not the expected installer' }
-            $process = Start-Process msiexec -ArgumentList '/i', $installer, '/quiet', '/norestart' -Wait -PassThru
-            Write-Host "Installer: $($process.ExitCode)"
-            wsl --status
-          }
-          wsl --version
-          $image = Join-Path $env:RUNNER_TEMP 'linux.tar.gz'
-          Invoke-WebRequest -Uri 'https://cloud-images.ubuntu.com/wsl/jammy/20250318/ubuntu-jammy-wsl-${{ matrix.linux }}-ubuntu22.04lts.rootfs.tar.gz' -OutFile $image
-          if ((Get-FileHash $image -Algorithm SHA256).Hash -ne '${{ matrix.linux_sha256 }}') { throw 'Not the expected image' }
-          # Version 2 is a real Linux kernel, and needs a virtualization that the arm64 runner has not.
-          wsl --import trial (Join-Path $env:RUNNER_TEMP 'linux') $image --version ${{ matrix.wsl }}
-          if ($LASTEXITCODE -ne 0) { throw "wsl --import: $LASTEXITCODE" }
-          wsl -d trial -- uname -srm
-          if ($LASTEXITCODE -ne 0) { throw "wsl: $LASTEXITCODE" }
-
-      # By PowerShell and files: through the pipes of Git Bash, wsl.exe may never end.
-      - name: Install the server
-        shell: pwsh
-        timeout-minutes: 12
-        run: |
-          $files = 'out', 'err' | ForEach-Object { Join-Path $env:RUNNER_TEMP "linux.$_" }
-          $process = Start-Process wsl -ArgumentList '-d trial -- timeout -k 10 600 bash -s' -PassThru -NoNewWindow `
-            -RedirectStandardInput Scripts/install-trial-server.sh -RedirectStandardOutput $files[0] -RedirectStandardError $files[1]
-          $null = $process.Handle
-          $ended = $process.WaitForExit(630000)
-          Get-Content $files -Tail 30
-          if (-not $ended) { Stop-Process -Id $process.Id -Force; throw 'The installation does not end' }
-          if ($process.ExitCode -ne 0) { throw "The installation failed: $($process.ExitCode)" }
-
-      - name: Try the server
-        shell: bash
-        timeout-minutes: 5
-        run: python -I Scripts/session-trial.py --port "$TRIAL_PORT" -- wsl -d trial -- bash -s
+      - name: Prepare the server
+        uses: ./.github/actions/trial-server
+        timeout-minutes: 20
+        with:
+          linux: ${{ matrix.linux }}
+          linux_sha256: ${{ matrix.linux_sha256 }}
+          wsl: ${{ matrix.wsl }}
 
       - name: Install Swift
         shell: pwsh
@@ -144,7 +104,82 @@ jobs:
           echo "$message"
           [[ $status == 1 && "$message" == *"--batch"* ]]
 
+      # What a machine without Swift needs, for a trial by hand. Not a release: kept seven days.
+      - name: Build for Release
+        run: swift build -c release --product wire $env:FLAGS.Split()
+
+      - name: Package
+        shell: bash
+        run: python -I Scripts/package-windows.py --arch ${{ matrix.arch }} --build .build/release --out package
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: wire-windows-${{ matrix.arch }}
+          path: package
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Session with the server
         shell: bash
         timeout-minutes: 15
         run: python -I Scripts/session-trial.py --wire .build/debug/wire.exe --port "$TRIAL_PORT" --repeat 10 -- wsl -d trial -- bash -s
+
+  package:
+    name: Package without Swift (Windows ${{ matrix.arch }})
+    needs: build-and-test
+    # One architecture is tried even when the other failed; without its package, the job says so.
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-2025
+            wsl: 2
+            linux: amd64
+            linux_sha256: 1483cc5c1dce13064f774834cbffdff226559fd522a67a381a8ea77d63fb4109
+          - arch: arm64
+            runner: windows-11-arm
+            wsl: 1
+            linux: arm64
+            linux_sha256: 7d7cd98abef266eb4a0f999feb6951997b564241939ad3adb29b1159224d8a08
+    env:
+      TRIAL_PORT: 24871
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the package
+        uses: actions/download-artifact@v4
+        with:
+          name: wire-windows-${{ matrix.arch }}
+          path: package
+
+      - name: Without Swift nor any other path
+        shell: pwsh
+        run: |
+          if (Get-Command swift -ErrorAction SilentlyContinue) { throw 'Swift is on this machine' }
+          if (Get-ChildItem "$env:LOCALAPPDATA\Programs\Swift", 'C:\Library' -ErrorAction SilentlyContinue) { throw 'Swift is on this machine' }
+          Get-ChildItem package -Recurse -File | Format-Table Length, Name
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & package\wire.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "--version: $LASTEXITCODE" }
+          & package\wire.exe --help
+          if ($LASTEXITCODE -ne 0) { throw "--help: $LASTEXITCODE" }
+
+      - name: Prepare the server
+        uses: ./.github/actions/trial-server
+        timeout-minutes: 20
+        with:
+          linux: ${{ matrix.linux }}
+          linux_sha256: ${{ matrix.linux_sha256 }}
+          wsl: ${{ matrix.wsl }}
+
+      - name: Session, and the libraries it loaded
+        shell: bash
+        timeout-minutes: 15
+        run: python -I Scripts/session-trial.py --wire package/wire.exe --package --port "$TRIAL_PORT" --megabytes 20 --repeat 1 -- wsl -d trial -- bash -s
