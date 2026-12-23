@@ -124,6 +124,7 @@ Usage: wire [options] [wired://]user[:password]@host[:port]
 Options:
   --nick <name>       nickname shown to the others (default: your user name)
   --status <text>     status line shown beside the nickname
+  --icon <file>       picture shown beside the nickname: a small PNG or JPEG file
   --downloads <dir>   where /get writes files (default: the current directory)
   --batch             no screen: read commands on standard input, print what
                       happens as plain lines on standard output

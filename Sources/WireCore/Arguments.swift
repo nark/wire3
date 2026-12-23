@@ -4,6 +4,7 @@ public struct Options: Equatable {
     public var target: String?
     public var nick: String?
     public var status: String?
+    public var icon: String?
     public var batch = false
     public var help = false
     public var version = false
@@ -31,6 +32,7 @@ public struct Options: Equatable {
     Options:
       --nick <name>       nickname shown to the others (default: your user name)
       --status <text>     status line shown beside the nickname
+      --icon <file>       picture shown beside the nickname: a small PNG or JPEG file
       --downloads <dir>   where /get writes files (default: the current directory)
       --batch             no screen: read commands on standard input, print what
                           happens as plain lines on standard output
@@ -87,6 +89,7 @@ public struct Options: Equatable {
             case "--no-color": options.noColor = true
             case "--nick": options.nick = try value(for: name, inline: inline)
             case "--status": options.status = try value(for: name, inline: inline)
+            case "--icon": options.icon = try value(for: name, inline: inline)
             case "--downloads": options.downloads = try value(for: name, inline: inline)
             case "--spec": options.spec = try value(for: name, inline: inline)
             case "--linger":

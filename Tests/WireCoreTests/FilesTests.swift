@@ -101,3 +101,20 @@ final class ServerRefusalTests: XCTestCase {
         XCTAssertTrue(none[0].contains("post-quantum"))
     }
 }
+
+final class IconFileTests: XCTestCase {
+    func testOnlySmallPicturesAreAccepted() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("wire-icon-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
+        for picture in [png, Data([0xFF, 0xD8, 0xFF, 0xE0])] {
+            try picture.write(to: file)
+            XCTAssertEqual(IconFile.read(file.path), .success(picture))
+        }
+        for other in [Data(), Data("text".utf8), png + Data(count: IconFile.largestSize)] {
+            try other.write(to: file)
+            if case .success = IconFile.read(file.path) { XCTFail("accepted \(other.count) bytes") }
+        }
+        if case .success = IconFile.read(file.path + ".none") { XCTFail("a missing file") }
+    }
+}

@@ -176,10 +176,11 @@ final class OptionsTests: XCTestCase {
     }
 
     func testEverything() throws {
-        let options = try Options.parse(["--nick", "Ana", "--status=at work", "--batch", "--downloads", "/tmp/dl",
+        let options = try Options.parse(["--nick", "Ana", "--status=at work", "--icon", "me.png", "--batch", "--downloads", "/tmp/dl",
                                          "--linger", "2.5", "--no-color", "--debug", "ana@host"])
         XCTAssertEqual(options.nick, "Ana")
         XCTAssertEqual(options.status, "at work")
+        XCTAssertEqual(options.icon, "me.png")
         XCTAssertTrue(options.batch)
         XCTAssertEqual(options.downloads, "/tmp/dl")
         XCTAssertEqual(options.linger, 2.5)
@@ -207,7 +208,7 @@ final class OptionsTests: XCTestCase {
     }
 
     func testUsageMentionsEveryOption() {
-        for option in ["--nick", "--status", "--downloads", "--batch", "--linger", "--spec", "--no-color", "--debug", "--help", "--version"] {
+        for option in ["--nick", "--status", "--icon", "--downloads", "--batch", "--linger", "--spec", "--no-color", "--debug", "--help", "--version"] {
             XCTAssertTrue(Options.usage.contains(option), option)
         }
     }

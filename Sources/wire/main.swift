@@ -120,8 +120,15 @@ if target.password == nil {
 
 let systemUser = environment["USER"] ?? environment["LOGNAME"] ?? NSUserName()
 let nick = options.nick ?? bookmark?.nick ?? config.nick ?? (systemUser.isEmpty ? (target.login ?? "guest") : systemUser)
+var icon: Data?
+if let path = options.icon {
+    switch IconFile.read(path) {
+    case .success(let data): icon = data
+    case .failure(let problem): fail(problem.description)
+    }
+}
 let account = Account(host: target.host, port: target.port, login: target.login ?? "guest", password: target.password ?? "",
-                      nick: nick, status: options.status ?? config.status ?? "")
+                      nick: nick, status: options.status ?? config.status ?? "", icon: icon)
 
 let trust = KnownServerIdentities(fileURL: paths.knownServersFile)
 if trust.isUnreadable {

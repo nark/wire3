@@ -13,6 +13,8 @@ struct Account {
     var password: String
     var nick: String
     var status: String
+    /// Nil shows the default picture.
+    var icon: Data?
 
     var display: String { Target(host: host, port: port, login: login).display }
 
@@ -99,6 +101,7 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         created.clientInfoDelegate = self
         created.nick = account.nick
         created.status = account.status
+        if let icon = account.icon { created.icon = icon.base64EncodedString() }
         installTrustHandlers(on: created)
         return created
     }
