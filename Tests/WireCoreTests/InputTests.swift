@@ -397,3 +397,49 @@ final class TabCompletionTests: XCTestCase {
         XCTAssertNil(complete("/nosuch bi"))
     }
 }
+
+/// What the console of Windows gives, on every system.
+final class ConsoleInputTests: XCTestCase {
+    private func keys(_ events: [ConsoleKeyEvent]) -> [Key] {
+        var decoder = ConsoleInputDecoder()
+        var parser = KeyParser()
+        return parser.feed(events.flatMap { decoder.feed($0) }) + parser.flush()
+    }
+
+    /// Each unit as the console gives it: the key goes down, then up.
+    private func typed(_ text: String) -> [ConsoleKeyEvent] {
+        text.utf16.flatMap { [ConsoleKeyEvent(isDown: true, unit: $0), ConsoleKeyEvent(isDown: false, unit: $0)] }
+    }
+
+    func testTextComesOnceAndWhole() {
+        // The last one is made of two UTF-16 units, each in events of its own.
+        XCTAssertEqual(keys(typed("a@é€日🙂")), ["a", "@", "é", "€", "日", "🙂"].map { Key.character($0) })
+    }
+
+    func testSequencesOfTheTerminalAreKeys() {
+        XCTAssertEqual(keys(typed("\u{1B}[A\u{1B}[1;5D\u{1B}[5~\u{1B}[H")), [.up, .wordLeft, .pageUp, .home])
+        XCTAssertEqual(keys(typed("\u{1B}1\u{7F}\u{3}\r")), [.alt("1"), .backspace, .ctrl("c"), .enter])
+        XCTAssertEqual(keys(typed("\u{1B}[200~a\r\u{1B}[201~")), [.pasteStart, .character("a"), .enter, .pasteEnd])
+        XCTAssertEqual(keys(typed("\u{1B}")), [.escape])
+    }
+
+    func testKeysWithoutTextGiveNothing() {
+        XCTAssertEqual(keys([ConsoleKeyEvent(isDown: true, unit: 0, virtualKey: 0x10), ConsoleKeyEvent(isDown: false, unit: 0, virtualKey: 0x10),
+                             ConsoleKeyEvent(isDown: true, unit: 0, virtualKey: 0x12), ConsoleKeyEvent(isDown: false, unit: 0, virtualKey: 0x12)]), [])
+    }
+
+    func testAltAndDigitsOfTheKeypadGiveTheirCharacterOnRelease() {
+        XCTAssertEqual(keys([ConsoleKeyEvent(isDown: true, unit: 0, virtualKey: 0x12), ConsoleKeyEvent(isDown: false, unit: 0xE9, virtualKey: 0x12)]),
+                       [.character("é")])
+    }
+
+    func testAKeyHeldDownRepeats() {
+        XCTAssertEqual(keys([ConsoleKeyEvent(isDown: true, unit: 0x61, repeatCount: 3)]), Array(repeating: .character("a"), count: 3))
+        XCTAssertEqual(keys([ConsoleKeyEvent(isDown: true, unit: 0x61, repeatCount: 0)]), [.character("a")])
+    }
+
+    func testHalvesOfCharactersAreDropped() {
+        XCTAssertEqual(keys([ConsoleKeyEvent(isDown: true, unit: 0xDE42), ConsoleKeyEvent(isDown: true, unit: 0xD83D),
+                             ConsoleKeyEvent(isDown: true, unit: 0x61)]), [.character("a")])
+    }
+}

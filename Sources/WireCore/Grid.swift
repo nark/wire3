@@ -26,6 +26,13 @@ public enum ColorDepth: Equatable {
         }
         return .basic
     }
+
+    /// The console of Windows has shown every colour since it understands escape sequences, and has
+    /// no `TERM`. One that comes from elsewhere (SSH, Git Bash) only counts when it says there are none.
+    public static func detectOnWindows(environment: [String: String]) -> ColorDepth {
+        if let noColor = environment["NO_COLOR"], !noColor.isEmpty { return .none }
+        return environment["TERM"]?.lowercased() == "dumb" ? .none : .trueColor
+    }
 }
 
 /// The colours the interface uses. Each has a value for every colour depth.
@@ -209,7 +216,11 @@ public struct Grid: Equatable {
     }
 
     /// A row with the escape sequences that draw its styles.
-    public func rendered(row: Int, depth: ColorDepth) -> String {
+    ///
+    /// Terminals do not agree on the width of some characters (emoji made of several, flags). With
+    /// `placing`, the column is given again after each character that is not plain, so that what
+    /// follows stays in its place whatever the terminal made of it.
+    public func rendered(row: Int, depth: ColorDepth, placing: Bool = false) -> String {
         var result = ""
         var current = Style.plain
         var styled = false
@@ -222,6 +233,11 @@ public struct Grid: Equatable {
                 styled = true
             }
             result.append(cell.character)
+            if placing, let scalar = cell.character.unicodeScalars.first,
+               scalar.value >= 0x1100 || cell.character.unicodeScalars.count > 1 {
+                let next = x + TextWidth.width(of: cell.character)
+                if next < width { result += "\u{1B}[\(next + 1)G" }
+            }
         }
         if styled, current != .plain { result += "\u{1B}[0m" }
         return result

@@ -1,6 +1,6 @@
 // The terminal: raw mode, size, drawing, and putting everything back on the way out.
 // Plain termios and escape sequences, so that it builds on every POSIX system.
-// Terminal+Windows.swift has what batch mode needs on Windows.
+// Terminal+Windows.swift is the same layer for the console of Windows.
 
 #if !os(Windows)
 import Foundation
@@ -48,6 +48,26 @@ enum Terminal {
     /// True when standard input and output are both a terminal.
     static var isInteractive: Bool {
         isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
+    }
+
+    /// Why the full-screen interface cannot be shown on this terminal, if it cannot.
+    static var refusal: String? { nil }
+
+    /// The colours to use, from the environment.
+    static func colorDepth(environment: [String: String]) -> ColorDepth {
+        ColorDepth.detect(environment: environment)
+    }
+
+    /// Whether the cursor is placed again after each character whose width terminals dispute.
+    static let placesAfterWideCharacters = false
+
+    /// Takes the whole screen for the interface, keys unechoed and one by one.
+    static func takeScreen() {
+        remember(descriptor: STDIN_FILENO)
+        // The library prints on standard output: it would land in the middle of the screen.
+        setOutput(OutputRedirection.divertStandardOutput(toStandardError: false))
+        enterRawMode()
+        enterScreen()
     }
 
     /// Remembers how the terminal is set, and makes sure it is put back if the program dies
@@ -223,6 +243,17 @@ final class SignalWatcher {
         source.setEventHandler(handler: handler)
         source.resume()
         sources.append(source)
+    }
+}
+
+/// What happens to the terminal itself, handed over on the main queue.
+final class ScreenEvents {
+    private let signals = SignalWatcher()
+
+    func watch(resize: @escaping () -> Void, end: @escaping () -> Void) {
+        signals.watch(SIGWINCH, handler: resize)
+        signals.watch(SIGTERM, handler: end)
+        signals.watch(SIGHUP, handler: end)
     }
 }
 

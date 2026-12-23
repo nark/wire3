@@ -390,13 +390,19 @@ wire is the same program on every platform; these are the differences.
 - *iTerm2*: set **Left Option key** to **Esc+** in Settings > Profiles > Keys for the same result.
 - Terminal.app reports itself through `TERM_PROGRAM` and gets 256 colours; iTerm2 sets `COLORTERM=truecolor` and gets 24-bit colours.
 
-**Windows** — in progress, on the `feat/windows` branch: builds from source, and has the [batch mode](#batch-mode) only. Without `--batch`, wire says so and stops.
+**Windows** — in progress, on the `feat/windows` branch: builds from source. Windows 11 with Windows Terminal is the place to use it.
 
+- The interface and the batch mode are the same as elsewhere. The interface needs a console that understands escape sequences: Windows Terminal, or the classic console window from Windows 10 1703 on, not set to its legacy mode. Otherwise, and in the window of Git Bash (mintty), wire says so and stops: use Windows Terminal, or `--batch`.
+- Colours are 24-bit; `NO_COLOR` and `--no-color` turn them off.
+- `Alt-1` to `Alt-9` need the digits themselves: with `Shift` on a French keyboard. `Ctrl-N` and `Ctrl-P` change view on any keyboard. The digits of the keypad with `Alt` are for Windows, which makes characters of them.
+- Copying is done by the console: select with the mouse. While a selection is being made in the classic window, Windows holds the program back.
+- A text of several lines is pasted as one message where the console marks what is pasted: Windows Terminal, and the classic window of recent versions of Windows 11. On older ones each line is sent as if it had been typed.
+- When the window is closed, or on `Ctrl-Break`, wire disconnects first. If it is killed from the Task Manager, nothing can put the console back: close that window.
 - The configuration folder is `%USERPROFILE%\.config\wire`, or `%XDG_CONFIG_HOME%\wire` when that variable holds a full path with its drive. Its files are protected by an access list for your account alone; on a FAT or exFAT volume they are not written.
 - Commands are read, and lines written, in UTF-8. In Windows PowerShell 5, set `$OutputEncoding = [Text.UTF8Encoding]::new($false)` before piping commands with accents.
 - `/put C:\Users\me\notes.txt` works as it is. Between quotes `\` is an escape character: write `/put "C:/Users/me/my notes.txt"`.
 - A file whose name on the server means something else on Windows (`NUL.txt`, `a:b.txt`) is saved under a close name (`_NUL.txt`, `a_b.txt`).
-- `Scripts/session-trial.py` tries a whole session against a server in WSL.
+- `Scripts/session-trial.py` tries a whole session against a server in WSL, `Scripts/screen-trial.py` the interface, in a pseudo console and in a classic window.
 
 **tmux and screen** — the interface works inside both. For 24-bit colours in tmux, the outer terminal and tmux must both announce them (`COLORTERM=truecolor` must reach wire); otherwise wire uses 256 colours when `TERM` says so.
 
