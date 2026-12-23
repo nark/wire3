@@ -107,7 +107,8 @@ def visual_c(arch):
         fail("the Redist folder of Visual C++ is not on this machine")
 
     def version(path):
-        return [int(part) for part in re.search(r"MSVC\\([\d.]+)\\", path).group(1).split(".")]
+        number = re.search(r"MSVC\\(\d[\d.]*)\\", path)
+        return [int(part) for part in number.group(1).split(".")] if number else [0]
     return max(found, key=version)
 
 
@@ -121,10 +122,11 @@ def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     checkouts = os.path.join(root, ".build", "checkouts")
     machine = MACHINES[options.arch]
-    core = shutil.which("swiftCore.dll")
-    if core is None:
+    swift = next((folder for folder in os.environ["PATH"].split(os.pathsep)
+                  if os.path.isfile(os.path.join(folder, "swiftCore.dll"))), None)
+    if swift is None:
         fail("the runtime of Swift is not in the path")
-    runtime, redist = folder_index(os.path.dirname(core)), folder_index(visual_c(options.arch))
+    runtime, redist = folder_index(swift), folder_index(visual_c(options.arch))
     system = folder_index(os.path.join(os.environ["SystemRoot"], "System32"))
 
     if os.path.exists(options.out):
@@ -133,7 +135,7 @@ def main():
 
     program = os.path.join(options.build, "wire.exe")
     shutil.copy2(program, options.out)
-    pending, seen, carried, left = [("wire.exe", program)], set(), [], set()
+    pending, seen, carried, left, problems = [("wire.exe", program)], set(), [], set(), []
     while pending:
         user, path = pending.pop()
         for name in imports(path, machine):
@@ -143,20 +145,24 @@ def main():
             seen.add(key)
             if key in runtime and key not in redist:
                 if not COVERED.match(name):
-                    fail(f"{name}, asked for by {user}, has no licence text here")
+                    problems.append(f"{name}, asked for by {user}, has no licence text here")
                 source, origin = runtime[key], "Swift"
             elif key in redist:
                 source, origin = redist[key], "Visual C++"
             elif key.startswith(("api-ms-win-", "ext-ms-win-")) or key in system:
                 if re.match(r"(vcruntime|msvcp|concrt|vccorlib|mfc|swift)", key):
-                    fail(f"{name}, asked for by {user}, is not a part of Windows, though this machine has it")
+                    problems.append(f"{name}, asked for by {user}, is not a part of Windows, though this machine has it")
                 left.add(key)
                 continue
             else:
-                fail(f"{name}, asked for by {user}, is nowhere")
+                problems.append(f"{name}, asked for by {user}, is nowhere")
+                continue
             shutil.copy2(source, options.out)
             carried.append((os.path.basename(source), origin, user))
             pending.append((name, source))
+
+    if problems:
+        fail("; ".join(problems))
 
     shutil.copy2(os.path.join(checkouts, "WiredSwift", "Sources", "WiredSwift", "Resources", "wired.xml"), options.out)
     shutil.copy2(os.path.join(root, "LICENSE"), options.out)
