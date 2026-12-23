@@ -48,7 +48,7 @@ private func restoreConsoleNow() {
 }
 
 /// Ctrl-Break, the window that closes, the end of the Windows session; and Ctrl-C while a question
-/// is asked. Called on a thread of its own; the program ends when it returns false.
+/// is asked. Called on a thread of its own; Windows would end the program when it returns.
 private func consoleControl(_ event: DWORD) -> WindowsBool {
     if screenActive, let end = onScreenEnd {
         // The main queue disconnects and leaves properly. Windows waits five seconds at most.
@@ -57,7 +57,9 @@ private func consoleControl(_ event: DWORD) -> WindowsBool {
     }
     consoleGivenBack = true
     restoreConsoleNow()
-    return false
+    // By `exit`, for the runtime of Swift: it changed the code page of the output at the start, and
+    // gives it back then. The status is the one Windows gives to what Ctrl-C ends.
+    exit(Int32(bitPattern: 0xC000_013A))
 }
 
 private func crashFilter(_ exception: UnsafeMutablePointer<_EXCEPTION_POINTERS>?) -> LONG {

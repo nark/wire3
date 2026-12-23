@@ -264,6 +264,12 @@ final class WindowsScreenTests: XCTestCase {
         XCTAssertEqual(grid.rendered(row: 0, depth: .none), "é🙂a日  ")
         XCTAssertEqual(grid.rendered(row: 0, depth: .none, placing: true), "é🙂\u{1B}[4Ga日\u{1B}[7G  ")
 
+        // An accent written apart is joined to its letter: the console would give it a column.
+        var apart = Grid(width: 3, height: 1)
+        apart.put("e\u{301}x", row: 0, column: 0)
+        XCTAssertEqual(Array(apart.rendered(row: 0, depth: .none, placing: true).unicodeScalars), Array("\u{E9}x ".unicodeScalars))
+        XCTAssertEqual(apart.rendered(row: 0, depth: .none).unicodeScalars.count, 4)
+
         // Nothing to place after the last column.
         var full = Grid(width: 2, height: 1)
         full.put("日", row: 0, column: 0)
