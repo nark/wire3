@@ -55,10 +55,14 @@ private func consoleControl(_ event: DWORD) -> WindowsBool {
         DispatchQueue.main.async(execute: end)
         Sleep(3000)
     }
+    endInterrupted()
+}
+
+/// By `exit`, for the runtime of Swift: it changed the code page of the output at the start, and
+/// gives it back then. The status is the one Windows gives to what Ctrl-C ends.
+private func endInterrupted() -> Never {
     consoleGivenBack = true
     restoreConsoleNow()
-    // By `exit`, for the runtime of Swift: it changed the code page of the output at the start, and
-    // gives it back then. The status is the one Windows gives to what Ctrl-C ends.
     exit(Int32(bitPattern: 0xC000_013A))
 }
 
@@ -109,6 +113,8 @@ enum Terminal {
         guard let input = mode(of: consoleInput), let output = mode(of: consoleOutput) else { return false }
         savedInputMode = input
         savedOutputMode = output
+        // A program may be started with Ctrl-C turned off, which it inherits: at a question, it must work.
+        _ = SetConsoleCtrlHandler(nil, false)
         _ = SetConsoleCtrlHandler(consoleControl, true)
         _ = SetUnhandledExceptionFilter(crashFilter)
         atexit { restoreConsoleNow() }
@@ -206,8 +212,15 @@ enum Terminal {
         var buffer = [UInt16](repeating: 0, count: 512)
         while units.last != 0x0A {
             var count: DWORD = 0
-            guard ReadConsoleW(consoleInput, &buffer, DWORD(buffer.count), &count, nil), count > 0 else {
-                // Ctrl-C ends the program from another thread.
+            SetLastError(0)
+            let done = ReadConsoleW(consoleInput, &buffer, DWORD(buffer.count), &count, nil)
+            let error = GetLastError()
+            guard done, count > 0 else {
+                if error == DWORD(ERROR_OPERATION_ABORTED) {
+                    // Ctrl-C: another thread is ending the program. Never go on with what was typed.
+                    Sleep(2000)
+                    endInterrupted()
+                }
                 if units.isEmpty { return nil }
                 break
             }
