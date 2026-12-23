@@ -38,7 +38,7 @@ WINDOWS = os.name == "nt"
 # ---------------------------------------------------------------------------------------------- screen
 
 def width_of(character):
-    if unicodedata.combining(character) or character in "‍️":
+    if unicodedata.combining(character) or character in "\u200d\ufe0f":
         return 0
     return 2 if unicodedata.east_asian_width(character) in "WF" else 1
 
@@ -371,7 +371,6 @@ class Classic:
         self.k = k = ctypes.WinDLL("kernel32", use_last_error=True)
         self.u = ctypes.WinDLL("user32", use_last_error=True)
         k.CreateFileW.restype = wintypes.HANDLE
-        k.GetConsoleWindow.restype = self.u.GetWindowRect.argtypes = None
         k.GetConsoleWindow.restype = wintypes.HWND
         self.input = wintypes.HANDLE(k.CreateFileW("CONIN$", 0xC0000000, 3, None, 3, 0, None))
         self.resize(width, height)
@@ -448,16 +447,27 @@ class Classic:
     paste = None
 
     def resize(self, width, height):
-        output = self._output()
+        """Moves the edge of the window, as with the mouse."""
         class Rectangle(self.c.Structure):
-            _fields_ = [("left", self.c.c_short), ("top", self.c.c_short), ("right", self.c.c_short), ("bottom", self.c.c_short)]
-        # The window cannot be larger than the buffer, nor the buffer smaller than the window.
-        smallest = Rectangle(0, 0, 0, 0)
-        self.k.SetConsoleWindowInfo(output, True, self.c.byref(smallest))
-        self.k.SetConsoleScreenBufferSize(output, self.w.DWORD(height << 16 | width))
-        wanted = Rectangle(0, 0, width - 1, height - 1)
-        self.k.SetConsoleWindowInfo(output, True, self.c.byref(wanted))
+            _fields_ = [("left", self.c.c_long), ("top", self.c.c_long), ("right", self.c.c_long), ("bottom", self.c.c_long)]
+        window = self.w.HWND(self.k.GetConsoleWindow())
+        for _ in range(3):
+            columns, lines = self.size()
+            if (columns, lines) == (width, height):
+                break
+            outer, inner = Rectangle(), Rectangle()
+            self.u.GetWindowRect(window, self.c.byref(outer))
+            self.u.GetClientRect(window, self.c.byref(inner))
+            cell = inner.right / columns, inner.bottom / lines
+            self.u.SetWindowPos(window, None, 0, 0, int(outer.right - outer.left + (width - columns) * cell[0]),
+                                int(outer.bottom - outer.top + (height - lines) * cell[1]), 0x0002 | 0x0004)
+            time.sleep(0.7)
+
+    def size(self):
+        output = self._output()
+        info = self._info(output)
         self.k.CloseHandle(output)
+        return info.right - info.left + 1, info.bottom - info.top + 1
 
     def wait(self, seconds):
         try:
@@ -479,12 +489,12 @@ class Session:
         if options.backend == "classic":
             self.terminal = Classic(wire, dict(environment, **variables), width, height)
         elif options.over:
-            pairs = ";".join(f"{key}={value}" for key, value in variables.items()) or "-"
+            pairs = ";".join(f"{key}={value}" for key, value in variables.items()) or "none"
             quoted = " ".join(f'"{part}"' for part in [options.modes, pairs, *wire])
             self.terminal = Pty([*options.over.split(" "), f"powershell -NoProfile -ExecutionPolicy Bypass -File {quoted}"],
                                 environment, width, height)
         elif options.backend == "conpty":
-            command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(HERE, "console-modes.ps1"), "-", *wire]
+            command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(HERE, "console-modes.ps1"), "none", *wire]
             self.terminal = ConPty(command, dict(environment, **variables), width, height)
         else:
             # Without PENDIN, which macOS sets by itself when the mode of the terminal changes.
@@ -502,6 +512,13 @@ class Session:
         test = what if callable(what) else (lambda: re.search(what, self.text()) is not None)
         return wait_until(test, seconds)
 
+    def legible(self, text):
+        """What the functions that read a classic window give for a text: a mark for each character
+        outside the basic plane. The window itself holds the character."""
+        if self.options.backend != "classic":
+            return text
+        return "".join("\ufffd" if ord(character) > 0xFFFF else character for character in text)
+
     def input_row(self):
         return self.rows()[-1].rstrip()
 
@@ -515,14 +532,18 @@ class Session:
             self.dump()
         return good
 
-    def ended(self, name, status):
-        """The console is as it was, and the program gave the expected status."""
+    def ended(self, name, status, code_page=True):
+        """The console is as it was, and the program gave the expected status.
+
+        The runtime of Swift changes the code page of the output at the start and gives it back at the
+        end, which a crash prevents: `code_page` leaves it out."""
         terminal = self.terminal
         good = check(f"{name}: wire ends", terminal.wait(25))
         if isinstance(terminal, Classic):
             check(f"{name}: status {status}", terminal.process.returncode == status, f"{terminal.process.returncode}")
             now = terminal.modes()
-            check(f"{name}: the console is set as before", now == terminal.found, f"{terminal.found} then {now}")
+            kept = 4 if code_page else 3
+            check(f"{name}: the console is set as before", now[:kept] == terminal.found[:kept], f"{terminal.found} then {now}")
             # The ordinary screen has nothing of the interface.
             check(f"{name}: ordinary screen", not self.rows()[0].startswith("== Trial Server"))
             return
@@ -532,12 +553,18 @@ class Session:
         before, after = re.search(r"BEFORE (.*?) \.", raw), re.search(r"AFTER (.*?) \.", raw)
         code = re.search(r"STATUS (\S+) \.", raw)
         good &= check(f"{name}: status {status}", bool(code) and code.group(1) == str(status), code.group(1) if code else "none")
-        good &= check(f"{name}: the console is set as before", bool(before and after) and before.group(1) == after.group(1),
+        kept = None if code_page else 3
+        same = bool(before and after) and before.group(1).split()[:kept] == after.group(1).split()[:kept]
+        good &= check(f"{name}: the console is set as before", same,
                       f"{before and before.group(1)} then {after and after.group(1)}")
         good &= check(f"{name}: ordinary screen, cursor shown, no bracketed paste",
                       not screen.alternate and screen.cursor_shown and not screen.paste)
         if not good:
             self.dump()
+
+
+def remote_text(server, path):
+    return server.remote.run(f"cat '{path}'")
 
 
 def questions_and_screen(options, server, home, witness_log, password):
@@ -571,7 +598,7 @@ def questions_and_screen(options, server, home, witness_log, password):
     line = f"{word} é è ç à ù ^ ê ï € @ # ñ ß 日本 🙂 ok"
     terminal.type(line)
     session.expect("accents, AltGr characters, Japanese and an emoji are on the input line",
-                   lambda: re.sub(r"\s+", "", line)[:30] in re.sub(r"[\s�]+", "", session.input_row()))
+                   lambda: re.sub(r"\s+", "", session.legible(line)) in re.sub(r"\s+", "", session.input_row()))
     terminal.press("enter")
     check("the other client received them", wait_until(lambda: f"> {line}" in server.remote.run(f"cat '{witness_log}'")))
     session.expect("they are shown in the chat, and the user list stays in its place",
@@ -615,9 +642,14 @@ def questions_and_screen(options, server, home, witness_log, password):
     terminal.press("tab")
     session.expect("Tab completes a command", lambda: "/join" in session.input_row())
     terminal.ctrl("u")
-    terminal.type("é")
-    session.expect("a letter and its combining accent", lambda: unicodedata.normalize("NFC", session.input_row()) == "> é")
-    terminal.ctrl("u")
+    terminal.type("e\u0301")
+    if options.backend != "classic":
+        session.expect("a letter and its combining accent", lambda: unicodedata.normalize("NFC", session.input_row()) == "> é")
+    word = secrets.token_hex(4)
+    terminal.type(" " + word)
+    terminal.press("enter")
+    check("a letter and its combining accent are sent", wait_until(
+        lambda: f"> é {word}" in unicodedata.normalize("NFC", remote_text(server, witness_log))))
 
     if terminal.paste:
         pasted = secrets.token_hex(4)
@@ -652,6 +684,11 @@ def questions_and_screen(options, server, home, witness_log, password):
 
     for width, height, users in ((72, 20, True), (50, 12, False), (120, 35, True), (100, 30, True)):
         terminal.resize(width, height)
+        if options.backend == "classic":
+            # The screen of the machine and the scroll bar have their say on the size of a window.
+            asked, (width, height) = (width, height), terminal.size()
+            users = width >= 60
+            show(f"          a window of {asked[0]} by {asked[1]} was asked, it is {width} by {height}")
 
         def fits():
             rows = session.rows()
@@ -719,6 +756,14 @@ def run(options):
             check("wrong password: the explanation stays on the ordinary screen",
                   "wrong login or password" in re.sub(r"\s+", " ", refused.text()))
 
+        if WINDOWS or options.over:
+            asked = Session(options, [address], {"XDG_CONFIG_HOME": home})
+            asked.see(r"Password for admin")
+            asked.terminal.type("secret")
+            asked.terminal.ctrl("c")
+            # STATUS_CONTROL_C_EXIT
+            asked.ended("Ctrl-C at the password", 0xC000013A if options.backend == "classic" else -1073741510)
+
         if WINDOWS:
             ways_out_of_windows(options, address, variables)
         if options.backend != "classic":
@@ -751,15 +796,17 @@ def ways_out_of_windows(options, address, variables):
     import ctypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenProcess.restype = ctypes.c_void_p
+    # No window that asks what to do about a crash; the programs started from here inherit it.
+    kernel.SetErrorMode(3)
     crashed = Session(options, ["--nick", "Crasher", address], variables)
     crashed.see(lambda: "Crasher" in crashed.text() and "Witness" in crashed.text())
     for pid in processes(os.path.basename(options.wire)):
         handle = ctypes.c_void_p(kernel.OpenProcess(0x1F0FFF, False, pid))
-        # A breakpoint nobody handles, on a thread of its own: an exception like that of any crash.
-        kernel.DebugBreakProcess(handle)
+        # A thread that starts nowhere: an exception like that of any crash.
+        kernel.CreateRemoteThread(handle, None, ctypes.c_size_t(0), ctypes.c_void_p(1), None, 0, None)
         kernel.CloseHandle(handle)
-    # STATUS_BREAKPOINT
-    crashed.ended("a crash", -2147483645 if options.backend != "classic" else 0x80000003)
+    # STATUS_ACCESS_VIOLATION
+    crashed.ended("a crash", -1073741819 if options.backend != "classic" else 0xC0000005, code_page=False)
 
     if options.backend == "classic":
         broken = Session(options, ["--nick", "Breaker", address], variables)
