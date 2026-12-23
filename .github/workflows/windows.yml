@@ -93,6 +93,11 @@ jobs:
           if (-not $ended) { Stop-Process -Id $process.Id -Force; throw 'The installation does not end' }
           if ($process.ExitCode -ne 0) { throw "The installation failed: $($process.ExitCode)" }
 
+      - name: Try the server
+        shell: bash
+        timeout-minutes: 5
+        run: python -I Scripts/session-trial.py --port "$TRIAL_PORT" -- wsl -d trial -- bash -s
+
       - name: Install Swift
         shell: pwsh
         run: |
@@ -142,4 +147,4 @@ jobs:
       - name: Session with the server
         shell: bash
         timeout-minutes: 15
-        run: python -I Scripts/session-trial.py --wire .build/debug/wire.exe --port "$TRIAL_PORT" --repeat 10 -- wsl -d trial -- timeout 1500 bash -s
+        run: python -I Scripts/session-trial.py --wire .build/debug/wire.exe --port "$TRIAL_PORT" --repeat 10 -- wsl -d trial -- bash -s

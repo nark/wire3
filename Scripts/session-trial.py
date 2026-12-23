@@ -12,6 +12,7 @@ by itself, read from its log, and never printed. Everything is removed at the en
 """
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -44,24 +45,54 @@ def check(what, passed, detail=""):
 
 
 class Remote:
-    """The system of the server."""
+    """The system of the server, by one bash that lasts as long as the trial.
+
+    One, and not one per command: version 1 of WSL ends what runs in the others when one ends."""
 
     def __init__(self, command):
-        self.command = command
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.answers = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+        self._send("T=$(mktemp -d)")
+
+    def _read(self):
+        for line in self.process.stdout:
+            self.answers.put(line)
+        self.answers.put(None)
+
+    def _send(self, line):
+        self.process.stdin.write((line + "\n").encode())
+        self.process.stdin.flush()
+
+    @staticmethod
+    def _encoded(script):
+        return base64.b64encode(script.encode()).decode()
 
     def start(self, script):
-        """Runs a script of one line and leaves it running. Its standard input stays open: once it is
-        closed, version 1 of WSL ends what it started."""
-        process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        process.stdin.write(script.encode())
-        process.stdin.flush()
-        return process
+        """Leaves a script running."""
+        name = secrets.token_hex(4)
+        self._send(f"echo {self._encoded(script)} | base64 -d > $T/{name}; bash $T/{name} < /dev/null > /dev/null 2>&1 &")
 
     def run(self, script, required=True):
-        result = subprocess.run(self.command, input=script.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
-        if required and result.returncode != 0:
-            raise RuntimeError(f"on the server ({result.returncode}): {result.stderr.decode(errors='replace')[-600:]}")
-        return result.stdout.decode(errors="replace")
+        mark = secrets.token_hex(8)
+        self._send(f"echo {self._encoded(script)} | base64 -d > $T/run; bash $T/run < /dev/null > $T/out 2> $T/err; "
+                   f'echo "{mark} $? $(base64 -w0 $T/out) $(base64 -w0 $T/err)"')
+        while True:
+            line = self.answers.get(timeout=120)
+            if line is None:
+                raise RuntimeError("the system of the server is gone")
+            fields = line.decode(errors="replace").rstrip("\r\n").split(" ")
+            if fields[0] == mark:
+                break
+        code, output, errors = int(fields[1]), *(base64.b64decode(field).decode(errors="replace") for field in fields[2:4])
+        if required and code != 0:
+            raise RuntimeError(f"on the server ({code}): {errors[-600:]}")
+        return output
+
+    def close(self):
+        self._send("rm -rf $T; exit")
+        self.process.stdin.close()
+        self.process.wait(timeout=30)
 
 
 class Server:
@@ -100,7 +131,7 @@ END
 
     def start(self):
         before = self.log().count("listening on port")
-        self.process = self.remote.start(f"cd '{self.folder}' && exec wired3 --working-directory '{self.folder}' --spec /usr/share/wired3/wired.xml > /dev/null 2>&1 < /dev/null\n")
+        self.remote.start(f"cd '{self.folder}' && exec wired3 --working-directory '{self.folder}' --spec /usr/share/wired3/wired.xml\n")
         for _ in range(60):
             log = self.log()
             if log.count("listening on port") > before:
@@ -113,9 +144,10 @@ END
         return len(re.findall(r"Login from \S+ as 'admin' succeeded", self.log()))
 
     def stop(self):
-        self.remote.run(f"kill $(cat '{self.folder}/wired3.pid') || true; sleep 1; "
-                        f"kill -9 $(cat '{self.folder}/wired3.pid' 2>/dev/null) 2>/dev/null || true")
-        self.process.wait(timeout=30)
+        self.remote.run(f"""pid=$(cat '{self.folder}/wired3.pid')
+kill $pid || exit 1
+for i in $(seq 40); do kill -0 $pid 2>/dev/null || exit 0; sleep 0.25; done
+kill -9 $pid; sleep 1; rm -f '{self.folder}/wired3.pid'""")
 
     def sha256(self, path):
         return self.remote.run(f"sha256sum < '{self.folder}/files{path}'", required=False).split(" ")[0].strip()
@@ -226,10 +258,10 @@ def first_session(options, server, home, work):
 
     # The witness: another client, on the system of the server, that listens to the same chat.
     log = f"{server.folder}/witness.log"
-    witness = server.remote.start(
+    server.remote.start(
         f"export XDG_CONFIG_HOME='{server.folder}/witness' WIRE_PASSWORD=; "
         f"(for i in $(seq 600); do [ -f '{server.folder}/say' ] && break; sleep 0.5; done; cat '{server.folder}/say'; sleep 5)"
-        f" | wire --batch --nick Witness guest@127.0.0.1:{server.port} > '{log}' 2>&1; exit\n")
+        f" | wire --batch --nick Witness guest@127.0.0.1:{server.port} > '{log}' 2>&1\n")
     wait_until(lambda: "You are in" in server.remote.run(f"cat '{log}' 2>/dev/null || true"))
 
     wire = Wire(options.wire, f"admin@{options.host}:{options.port}", home, password,
@@ -321,7 +353,7 @@ def first_session(options, server, home, work):
         wire.finish(5)
         if failures:
             wire.dump()
-        witness.wait(timeout=60)
+        server.remote.run(f"touch '{server.folder}/say'")
 
     config = os.path.join(home, "wire", "config.json")
     for path in (config, os.path.join(home, "wire", "known_servers.json")):
@@ -359,7 +391,7 @@ def accepted(options, home, what):
 def main():
     global password
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--wire", required=True)
+    parser.add_argument("--wire", help="the program to try; without it, only the server is started and stopped")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--megabytes", type=int, default=40)
@@ -373,11 +405,13 @@ def main():
 
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
-    options.wire = os.path.abspath(options.wire)
+    if options.wire:
+        options.wire = os.path.abspath(options.wire)
     work = tempfile.mkdtemp(prefix="wire-trial-")
     home = os.path.join(work, "config")
     known = os.path.join(home, "wire", "known_servers.json")
-    server = Server(Remote(options.command), options.port)
+    remote = Remote(options.command)
+    server = Server(remote, options.port)
     running = False
     try:
         found = re.search(r"INITIAL ADMIN PASSWORD: (\S+)", server.start())
@@ -388,6 +422,14 @@ def main():
         if os.environ.get("GITHUB_ACTIONS"):
             print(f"::add-mask::{password}", flush=True)
         show("== " + server.remote.run("wired3 --version").strip() + ", " + server.remote.run("uname -srm").strip())
+
+        if not options.wire:
+            server.stop()
+            running = False
+            server.start()
+            running = True
+            check("the server starts, stops and starts again", True)
+            sys.exit(0)
 
         first_session(options, server, home, work)
         if not os.path.isfile(known):
@@ -421,9 +463,10 @@ def main():
     finally:
         if running:
             server.stop()
-        server.remote.run(f"rm -rf '{server.folder}'", required=False)
+        remote.run(f"rm -rf '{server.folder}'", required=False)
+        remote.close()
         shutil.rmtree(work, ignore_errors=True)
-    show("== " + ("Everything passed" if failures == 0 else f"{failures} FAILED"))
+        show("== " + ("Everything passed" if failures == 0 else f"{failures} FAILED"))
     sys.exit(0 if failures == 0 else 1)
 
 
