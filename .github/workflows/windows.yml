@@ -25,7 +25,7 @@ jobs:
       matrix:
         include:
           - arch: x86_64
-            runner: windows-2022
+            runner: windows-2025
             platform: windows10
             flags: ''
             linux: amd64
@@ -72,7 +72,8 @@ jobs:
           $image = Join-Path $env:RUNNER_TEMP 'linux.tar.gz'
           Invoke-WebRequest -Uri 'https://cloud-images.ubuntu.com/wsl/jammy/20250318/ubuntu-jammy-wsl-${{ matrix.linux }}-ubuntu22.04lts.rootfs.tar.gz' -OutFile $image
           if ((Get-FileHash $image -Algorithm SHA256).Hash -ne '${{ matrix.linux_sha256 }}') { throw 'Not the expected image' }
-          wsl --import trial (Join-Path $env:RUNNER_TEMP 'linux') $image --version 1
+          # Version 2, a real Linux kernel: on version 1 the server stops at its first writes in the database.
+          wsl --import trial (Join-Path $env:RUNNER_TEMP 'linux') $image --version 2
           if ($LASTEXITCODE -ne 0) { throw "wsl --import: $LASTEXITCODE" }
           wsl -d trial -- uname -srm
           if ($LASTEXITCODE -ne 0) { throw "wsl: $LASTEXITCODE" }
