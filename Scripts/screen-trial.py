@@ -774,6 +774,11 @@ def run(options):
     except Exception as error:
         check("the trial goes to its end", False, f"{type(error).__name__}: {error}")
     finally:
+        ended = remote.run(f"cat '{server.folder}/ended' 2>/dev/null || true", required=False).strip()
+        if ended:
+            # What failed after that says nothing of the interface. Seen on version 1 of WSL.
+            check("the server lives to the end of the trial", False, f"it {ended}")
+            running = False
         if running:
             remote.run(f"touch '{server.folder}/say'", required=False)
             time.sleep(1)
