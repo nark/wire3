@@ -131,14 +131,15 @@ END
 
     def start(self):
         before = self.log().count("listening on port")
-        self.remote.start(f"cd '{self.folder}' && exec wired3 --working-directory '{self.folder}' --spec /usr/share/wired3/wired.xml\n")
+        self.remote.start(f"cd '{self.folder}' && wired3 --working-directory '{self.folder}' --spec /usr/share/wired3/wired.xml > /dev/null 2> errors\n"
+                          "echo \"ended with status $?\" >> errors\n")
         for _ in range(60):
             log = self.log()
             if log.count("listening on port") > before:
                 return log
             time.sleep(0.5)
-        processes = self.remote.run("ps axo pid,stat,etimes,args | grep '[w]ired3 --working' || echo 'it is not running'")
-        raise RuntimeError("the server does not start: " + re.sub(r"PASSWORD: \S+", "PASSWORD: ********", log)[-1500:] + processes)
+        state = self.remote.run(f"tail -c 3000 '{self.folder}/errors'; ps ax; ls -la '{self.folder}'", required=False)
+        raise RuntimeError("the server does not start: " + re.sub(r"PASSWORD: \S+", "PASSWORD: ********", log)[-1500:] + state)
 
     def logins(self):
         return len(re.findall(r"Login from \S+ as 'admin' succeeded", self.log()))
