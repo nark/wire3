@@ -77,8 +77,8 @@
         "package": "WiredSwift",
         "repositoryURL": "https://github.com/nark/WiredSwift",
         "state": {
-          "branch": "main",
-          "revision": "f5a0701811c0bc6abf4767a049540c78af4ec781",
+          "branch": "feat/windows",
+          "revision": "a94c0c158735fa9638652f282f603cffa9878915",
           "version": null
         }
       }

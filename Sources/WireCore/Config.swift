@@ -1,6 +1,9 @@
 // The files wire keeps: its configuration (bookmarks, defaults) and where they live.
 
 import Foundation
+#if os(Windows)
+import WiredSwift
+#endif
 
 /// A server the user gave a name to.
 public struct Bookmark: Codable, Equatable {
@@ -88,13 +91,25 @@ public struct ConfigPaths: Equatable {
     /// `$XDG_CONFIG_HOME/wire` when the variable holds an absolute path, else `~/.config/wire`,
     /// on every platform (macOS included).
     public init(environment: [String: String], home: String) {
-        if let xdg = environment["XDG_CONFIG_HOME"], xdg.hasPrefix("/") {
+        if let xdg = environment["XDG_CONFIG_HOME"], ConfigPaths.isAbsolute(xdg) {
             directory = URL(fileURLWithPath: xdg, isDirectory: true).appendingPathComponent("wire", isDirectory: true)
         } else {
             directory = URL(fileURLWithPath: home, isDirectory: true)
                 .appendingPathComponent(".config", isDirectory: true)
                 .appendingPathComponent("wire", isDirectory: true)
         }
+    }
+
+    /// On Windows a path starts with a drive or a server: "/folder" would depend on the current drive.
+    static func isAbsolute(_ path: String) -> Bool {
+        #if os(Windows)
+        let start = Array(path.unicodeScalars.prefix(3))
+        guard start.count == 3 else { return false }
+        if start[0] == "\\", start[1] == "\\" { return true }
+        return start[0].isASCII && start[0].properties.isAlphabetic && start[1] == ":" && (start[2] == "\\" || start[2] == "/")
+        #else
+        return path.hasPrefix("/")
+        #endif
     }
 
     public var configFile: URL { directory.appendingPathComponent("config.json") }
@@ -155,11 +170,19 @@ public enum ConfigStore {
 public enum PrivateFile {
     public static func write(_ data: Data, to url: URL) throws {
         let directory = url.deletingLastPathComponent()
+        #if os(Windows)
+        // Modes protect nothing there: the library writes an access list for the user alone.
+        if !FileManager.default.fileExists(atPath: directory.path) {
+            try WiredSwift.PrivateFile.createDirectory(atPath: directory.path)
+        }
+        try WiredSwift.PrivateFile.replace(data, atPath: url.path)
+        #else
         if !FileManager.default.fileExists(atPath: directory.path) {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
         }
         try data.write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        #endif
     }
 }

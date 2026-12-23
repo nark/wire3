@@ -14,7 +14,7 @@ import Darwin
 final class Batch {
     private let client: Client
     private let linger: Double
-    private var output: Int32 = STDOUT_FILENO
+    private var output = Terminal.standardOutput
     private let signals = SignalWatcher()
     private let ready = DispatchSemaphore(value: 0)
     private var readySignalled = false
@@ -50,7 +50,9 @@ final class Batch {
         client.session.onGiveUp = { [weak self] in self?.leave(code: 2) }
         signals.watch(SIGINT) { [weak self] in self?.leave(code: 130) }
         signals.watch(SIGTERM) { [weak self] in self?.leave(code: 143) }
+        #if !os(Windows)
         signal(SIGPIPE, SIG_IGN)
+        #endif
 
         client.session.start()
 
@@ -88,7 +90,7 @@ final class Batch {
             }
             return
         }
-        while let line = readLine(strippingNewline: true) {
+        while let line = Terminal.readCommand() {
             var sleep: Double = 0
             var wait = false
             DispatchQueue.main.sync {

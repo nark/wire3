@@ -1,5 +1,8 @@
 import XCTest
 @testable import WireCore
+#if os(Windows)
+import WiredSwift
+#endif
 
 final class ConfigTests: XCTestCase {
     private var directory: URL!
@@ -13,6 +16,20 @@ final class ConfigTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    #if os(Windows)
+    func testPathsFollowXDG() {
+        for xdg in ["C:\\custom\\config", "C:/custom/config"] {
+            let withXDG = ConfigPaths(environment: ["XDG_CONFIG_HOME": xdg], home: "D:\\Users\\ana")
+            XCTAssertEqual(withXDG.configFile, URL(fileURLWithPath: "C:/custom/config/wire/config.json"))
+            XCTAssertEqual(withXDG.knownServersFile, URL(fileURLWithPath: "C:/custom/config/wire/known_servers.json"))
+        }
+        // The last three depend on the current drive or on its current folder.
+        for xdg in [nil, "", "relative\\dir", "\\config", "/config", "C:config"] {
+            let without = ConfigPaths(environment: ["XDG_CONFIG_HOME": xdg].compactMapValues { $0 }, home: "D:\\Users\\ana")
+            XCTAssertEqual(without.configFile, URL(fileURLWithPath: "D:/Users/ana/.config/wire/config.json"), xdg ?? "none")
+        }
+    }
+    #else
     func testPathsFollowXDG() {
         let withXDG = ConfigPaths(environment: ["XDG_CONFIG_HOME": "/custom/config"], home: "/home/ana")
         XCTAssertEqual(withXDG.configFile.path, "/custom/config/wire/config.json")
@@ -27,6 +44,7 @@ final class ConfigTests: XCTestCase {
         let empty = ConfigPaths(environment: ["XDG_CONFIG_HOME": ""], home: "/Users/ana")
         XCTAssertEqual(empty.directory.path, "/Users/ana/.config/wire")
     }
+    #endif
 
     func testMissingFileIsAnEmptyConfiguration() throws {
         let config = try ConfigStore.load(from: directory.appendingPathComponent("none.json"))
@@ -44,10 +62,15 @@ final class ConfigTests: XCTestCase {
     func testFilesArePrivate() throws {
         let file = directory.appendingPathComponent("private/config.json")
         try ConfigStore.save(WireConfig(), to: file)
+        #if os(Windows)
+        XCTAssertTrue(try WiredSwift.PrivateFile.isPrivate(atPath: file.path))
+        XCTAssertTrue(try WiredSwift.PrivateFile.isPrivate(atPath: file.deletingLastPathComponent().path))
+        #else
         let fileMode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber
         XCTAssertEqual(fileMode?.intValue, 0o600)
         let directoryMode = try FileManager.default.attributesOfItem(atPath: file.deletingLastPathComponent().path)[.posixPermissions] as? NSNumber
         XCTAssertEqual(directoryMode?.intValue, 0o700)
+        #endif
     }
 
     func testSavedBookmarkHasNoPassword() throws {

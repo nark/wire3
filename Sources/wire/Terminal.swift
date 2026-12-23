@@ -1,6 +1,8 @@
 // The terminal: raw mode, size, drawing, and putting everything back on the way out.
-// Plain termios and escape sequences, so that it builds wherever Swift does.
+// Plain termios and escape sequences, so that it builds on every POSIX system.
+// Terminal+Windows.swift has what batch mode needs on Windows.
 
+#if !os(Windows)
 import Foundation
 import WireCore
 
@@ -41,6 +43,8 @@ private func fatalSignalHandler(_ number: Int32) {
 }
 
 enum Terminal {
+    static let standardOutput = STDOUT_FILENO
+
     /// True when standard input and output are both a terminal.
     static var isInteractive: Bool {
         isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
@@ -126,6 +130,11 @@ enum Terminal {
                 break
             }
         }
+    }
+
+    /// The next line of standard input, in batch mode.
+    static func readCommand() -> String? {
+        readLine(strippingNewline: true)
     }
 
     /// Asks a question on the terminal and reads the answer, without showing it when `secret`.
@@ -237,3 +246,4 @@ enum OutputRedirection {
         return original
     }
 }
+#endif

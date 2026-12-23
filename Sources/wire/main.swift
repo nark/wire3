@@ -65,7 +65,14 @@ if options.version {
     exit(0)
 }
 
+#if os(Windows)
+guard options.batch else {
+    fail("the full-screen interface does not exist on Windows yet. Use --batch: commands on standard input, plain lines on standard output.")
+}
+let interactive = false
+#else
 let interactive = !options.batch
+#endif
 if interactive, !Terminal.isInteractive {
     fail("standard input and output are not a terminal. Use --batch to drive wire from a script.")
 }
@@ -136,13 +143,16 @@ let spec = loadSpec(hint: options.spec)
 let client = Client(spec: spec, account: account, trust: trust, config: config, paths: paths, options: options)
 
 // Both are kept alive by the run loop below.
-var interface: Interface?
 var batch: Batch?
+#if !os(Windows)
+var interface: Interface?
 if interactive {
     let depth: ColorDepth = options.noColor ? .none : ColorDepth.detect(environment: environment)
     interface = Interface(client: client, depth: depth)
     interface?.start()
-} else {
+}
+#endif
+if !interactive {
     batch = Batch(client: client, linger: options.linger)
     batch?.start()
 }

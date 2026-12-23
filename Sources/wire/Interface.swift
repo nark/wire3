@@ -1,5 +1,7 @@
 // The full-screen interface: draws the engine's views and feeds it the keyboard.
+// Not written for Windows, where wire only has its batch mode.
 
+#if !os(Windows)
 import Foundation
 import WireCore
 
@@ -209,3 +211,4 @@ final class Interface {
         Terminal.writeAll(output)
     }
 }
+#endif

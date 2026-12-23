@@ -48,6 +48,9 @@ final class TransferManager {
     }
 
     static func expand(_ path: String) -> String {
+        #if os(Windows)
+        let path = path.hasPrefix("~\\") ? "~/" + path.dropFirst(2) : path
+        #endif
         let expanded = path == "~" || path.hasPrefix("~/") ? NSHomeDirectory() + path.dropFirst() : path
         return URL(fileURLWithPath: expanded).standardizedFileURL.path
     }
@@ -65,7 +68,12 @@ final class TransferManager {
     // MARK: Download
 
     func download(remote: String, local: String?, expectedSize: UInt64?) {
+        #if os(Windows)
+        // The name comes from the server: "NUL" or "a.txt:b" would open something else than a file.
+        let name = LocalFileName.usable(for: Format.lastComponent(remote))
+        #else
         let name = Format.lastComponent(remote)
+        #endif
         var destination: String
         if let local {
             destination = TransferManager.expand(local)
@@ -216,9 +224,11 @@ final class TransferManager {
         request.addParameter(field: "wired.file.path", value: remote)
         request.addParameter(field: "wired.transfer.data_size", value: size)
         request.addParameter(field: "wired.transfer.rsrc_size", value: UInt64(0))
+        #if !os(Windows) // which knows no such permission: the name of a program says it is one
         if manager.isExecutableFile(atPath: source) {
             request.addParameter(field: "wired.file.executable", value: true)
         }
+        #endif
         guard connection.send(message: request) else { throw Failure(reason: "the request could not be sent") }
 
         // The server says where to start: after what it already holds of an interrupted upload.
