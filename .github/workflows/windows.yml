@@ -27,19 +27,20 @@ jobs:
           - arch: x86_64
             runner: windows-2025
             platform: windows10
-            flags: ''
+            wsl: 2
             linux: amd64
             linux_sha256: 1483cc5c1dce13064f774834cbffdff226559fd522a67a381a8ea77d63fb4109
           - arch: arm64
             runner: windows-11-arm
             platform: windows10-arm64
-            # This runner has a newer Visual C++, whose headers do not expect the clang of Swift 6.2.
-            flags: -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+            wsl: 1
             linux: arm64
             linux_sha256: 7d7cd98abef266eb4a0f999feb6951997b564241939ad3adb29b1159224d8a08
     env:
       SWIFT_VERSION: 6.2.4
       TRIAL_PORT: 24871
+      # These runners have a newer Visual C++, whose headers do not expect the clang of Swift 6.2.
+      FLAGS: -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
 
     steps:
       # The sources of BoringSSL have long paths.
@@ -72,8 +73,8 @@ jobs:
           $image = Join-Path $env:RUNNER_TEMP 'linux.tar.gz'
           Invoke-WebRequest -Uri 'https://cloud-images.ubuntu.com/wsl/jammy/20250318/ubuntu-jammy-wsl-${{ matrix.linux }}-ubuntu22.04lts.rootfs.tar.gz' -OutFile $image
           if ((Get-FileHash $image -Algorithm SHA256).Hash -ne '${{ matrix.linux_sha256 }}') { throw 'Not the expected image' }
-          # Version 2, a real Linux kernel: on version 1 the server stops at its first writes in the database.
-          wsl --import trial (Join-Path $env:RUNNER_TEMP 'linux') $image --version 2
+          # Version 2 is a real Linux kernel, and needs a virtualization that the arm64 runner has not.
+          wsl --import trial (Join-Path $env:RUNNER_TEMP 'linux') $image --version ${{ matrix.wsl }}
           if ($LASTEXITCODE -ne 0) { throw "wsl --import: $LASTEXITCODE" }
           wsl -d trial -- uname -srm
           if ($LASTEXITCODE -ne 0) { throw "wsl: $LASTEXITCODE" }
@@ -100,6 +101,28 @@ jobs:
           Run 'installation' '-d trial -- timeout -k 10 500 bash -x -s' 'Scripts/install-trial-server.sh' 540
           Run 'processes' '-d trial -- ps axf' $hello 40
           Run 'version' '-d trial -- wired3 --version' $hello 40
+
+      - name: Look at the server on WSL 1
+        if: matrix.wsl == 1
+        shell: bash
+        timeout-minutes: 12
+        run: |
+          cat > "$RUNNER_TEMP/look.sh" <<'END'
+          exec 2>&1
+          mkdir -p /tmp/look/etc /tmp/look/files; cd /tmp/look
+          printf '[server]\nfiles = files\nport = 24871\n\n[settings]\ntrackers = []\nregister_with_trackers = false\n' > etc/config.ini
+          apt-get install -y -qq strace sqlite3 < /dev/null > /dev/null 2>&1
+          timeout 200 wired3 --working-directory /tmp/look --spec /usr/share/wired3/wired.xml > /dev/null 2>&1 < /dev/null &
+          for i in $(seq 18); do sleep 10; date +%T; ls -la /tmp/look | grep db; grep -q 'listening on port' wired.log && break; done
+          sed 's/PASSWORD: [^ ]*/PASSWORD: (hidden)/' wired.log
+          for t in /proc/$(pgrep -x wired3 | head -1)/task/*; do cat $t/status | grep -E '^(Name|State|Pid)' | tr '\n' ' '; echo; done
+          pkill -9 wired3; sleep 2; rm -rf wired3.db* wired.log wired-identity*
+          timeout 40 strace -f -tt -e trace=\!mmap,munmap,mprotect,madvise,clock_gettime -o trace.txt wired3 --working-directory /tmp/look --spec /usr/share/wired3/wired.xml > /dev/null 2>&1 < /dev/null
+          grep -v 'PASSWORD' trace.txt | tail -70 | cut -c1-200
+          echo; tail -3 wired.log | sed 's/PASSWORD: [^ ]*/PASSWORD: (hidden)/'
+          rm -rf /tmp/look
+          END
+          wsl -d trial -- timeout 420 bash -s < "$RUNNER_TEMP/look.sh"
 
       - name: Install Swift
         shell: pwsh
@@ -129,11 +152,11 @@ jobs:
         run: swift package resolve
 
       - name: Build
-        run: swift build --build-tests ${{ matrix.flags }}
+        run: swift build --build-tests $env:FLAGS.Split()
 
       - name: Test
         timeout-minutes: 15
-        run: swift test ${{ matrix.flags }}
+        run: swift test $env:FLAGS.Split()
 
       - name: Smoke test
         shell: bash
