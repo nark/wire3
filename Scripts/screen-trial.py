@@ -235,6 +235,9 @@ class Stream:
     def ctrl(self, letter):
         self.write(chr(ord(letter) - 96))
 
+    def interrupt(self):
+        self.ctrl("c")
+
     def alt(self, character):
         self.write("\x1b" + character)
 
@@ -441,6 +444,14 @@ class Classic:
     def ctrl(self, letter):
         self._key(ord(letter.upper()), ord(letter) - 96, 0x0008)
 
+    def interrupt(self, event=0):
+        """Ctrl-C, or Ctrl-Break, when the console itself takes care of it. It goes to every program of
+        the window, and this one must live on."""
+        if not hasattr(self, "survive"):
+            Classic.survive = self.c.WINFUNCTYPE(self.c.c_int, self.c.c_ulong)(lambda event: 1)
+            self.k.SetConsoleCtrlHandler(Classic.survive, True)
+        self.k.GenerateConsoleCtrlEvent(event, 0)
+
     def alt(self, character):
         self._key(ord(character.upper()), ord(character), 0x0002)
 
@@ -545,7 +556,8 @@ class Session:
             kept = 4 if code_page else 3
             check(f"{name}: the console is set as before", now[:kept] == terminal.found[:kept], f"{terminal.found} then {now}")
             # The ordinary screen has nothing of the interface.
-            check(f"{name}: ordinary screen", not self.rows()[0].startswith("== Trial Server"))
+            if not check(f"{name}: ordinary screen", not self.rows()[0].startswith("== Trial Server")):
+                self.dump()
             return
         time.sleep(0.5)
         with terminal.lock:
@@ -760,7 +772,8 @@ def run(options):
             asked = Session(options, [address], {"XDG_CONFIG_HOME": home})
             asked.see(r"Password for admin")
             asked.terminal.type("secret")
-            asked.terminal.ctrl("c")
+            time.sleep(0.5)
+            asked.terminal.interrupt()
             # STATUS_CONTROL_C_EXIT
             asked.ended("Ctrl-C at the password", 0xC000013A if options.backend == "classic" else -1073741510)
 
@@ -808,7 +821,7 @@ def ways_out_of_windows(options, address, variables):
     for pid in processes(os.path.basename(options.wire)):
         handle = ctypes.c_void_p(kernel.OpenProcess(0x1F0FFF, False, pid))
         # A thread that starts nowhere: an exception like that of any crash.
-        kernel.CreateRemoteThread(handle, None, ctypes.c_size_t(0), ctypes.c_void_p(1), None, 0, None)
+        kernel.CreateRemoteThread(handle, None, ctypes.c_size_t(0), ctypes.c_void_p(16), None, 0, None)
         kernel.CloseHandle(handle)
     # STATUS_ACCESS_VIOLATION
     crashed.ended("a crash", -1073741819 if options.backend != "classic" else 0xC0000005, code_page=False)
@@ -816,12 +829,8 @@ def ways_out_of_windows(options, address, variables):
     if options.backend == "classic":
         broken = Session(options, ["--nick", "Breaker", address], variables)
         broken.see(lambda: "Breaker" in broken.text() and "Witness" in broken.text())
-        # Sent to all the programs of the window: this one must live on.
-        handler = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_ulong)(lambda event: 1)
-        kernel.SetConsoleCtrlHandler(handler, True)
-        kernel.GenerateConsoleCtrlEvent(1, 0)
+        broken.terminal.interrupt(1)
         broken.ended("Ctrl-Break", 0)
-        kernel.SetConsoleCtrlHandler(handler, False)
 
 
 def inside(options):
