@@ -2,6 +2,21 @@
 
 All notable changes to wire are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+## [3.0-beta.26+52] - 2026-12-23
+
+### Bug Fixes
+- An upload is done once the server has the file, not when everything is sent ([`d3c611d`](https://github.com/nark/wire3/commit/d3c611d8baf01d21c464d59d3bc931c283dfd05e))
+
+
+### Documentation
+- What to know before installing 3.0 beta 26 ([`adc25fa`](https://github.com/nark/wire3/commit/adc25fa32eea5833eb64701dcce9de2caf9f74a9))
+
+
+### Features
+- --icon shows a picture beside the nickname ([`9e0c0d8`](https://github.com/nark/wire3/commit/9e0c0d8b296c161313553d0dcf6129a95cd1bab6))
+
+- /postfile starts a thread with the content of a text file ([`7e68926`](https://github.com/nark/wire3/commit/7e6892614911bdf6f7857b8ff74abc9b6a8c78d5))
+
 ## [3.0-beta.25+51] - 2026-12-23
 
 ### Bug Fixes
