@@ -1,0 +1,124 @@
+name: Windows
+
+# Batch mode alone: the full-screen interface is not written for Windows.
+on:
+  # A manual start needs this file on the main branch: until then, each push to the branch runs it.
+  push:
+    branches: [feat/windows]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and Test (Windows ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-2022
+            platform: windows10
+            flags: ''
+            linux: amd64
+            linux_sha256: 1483cc5c1dce13064f774834cbffdff226559fd522a67a381a8ea77d63fb4109
+          - arch: arm64
+            runner: windows-11-arm
+            platform: windows10-arm64
+            # This runner has a newer Visual C++, whose headers do not expect the clang of Swift 6.2.
+            flags: -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+            linux: arm64
+            linux_sha256: 7d7cd98abef266eb4a0f999feb6951997b564241939ad3adb29b1159224d8a08
+    env:
+      SWIFT_VERSION: 6.2.4
+      TRIAL_PORT: 24871
+
+    steps:
+      # The sources of BoringSSL have long paths.
+      - name: Allow long paths
+        run: git config --global core.longpaths true
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Swift
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = "swift-$env:SWIFT_VERSION-RELEASE"
+          $url = "https://download.swift.org/swift-$env:SWIFT_VERSION-release/${{ matrix.platform }}/$release/$release-${{ matrix.platform }}.exe"
+          $installer = Join-Path $env:RUNNER_TEMP 'swift.exe'
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $signature = Get-AuthenticodeSignature $installer
+          if ($signature.Status -ne 'Valid') { throw "The installer is not signed: $($signature.Status)" }
+          Write-Host "Signed by $($signature.SignerCertificate.Subject)"
+          $process = Start-Process -FilePath $installer -ArgumentList '/quiet', '/norestart' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "The installer failed: $($process.ExitCode)" }
+          # The installer changes the environment of the next sessions, not of this one.
+          foreach ($scope in 'Machine', 'User') {
+            [Environment]::GetEnvironmentVariable('Path', $scope) -split ';' | Where-Object { $_ -match 'Swift' } |
+              Add-Content $env:GITHUB_PATH
+            $sdk = [Environment]::GetEnvironmentVariable('SDKROOT', $scope)
+            if ($sdk) { "SDKROOT=$sdk" | Add-Content $env:GITHUB_ENV }
+          }
+
+      - name: Swift Version
+        run: swift --version
+
+      - name: Resolve Dependencies
+        run: swift package resolve
+
+      - name: Build
+        run: swift build --build-tests ${{ matrix.flags }}
+
+      - name: Test
+        timeout-minutes: 15
+        run: swift test ${{ matrix.flags }}
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          .build/debug/wire.exe --version
+          .build/debug/wire.exe --help > /dev/null
+          # Without --batch: a refusal that says what to do, not half an interface.
+          status=0
+          message="$(.build/debug/wire.exe guest@127.0.0.1:1 2>&1 < /dev/null)" || status=$?
+          echo "$message"
+          [[ $status == 1 && "$message" == *"--batch"* ]]
+
+      # A real server, the published one, in a Linux of this machine. Nothing outside can reach it.
+      - name: Start Linux
+        id: linux
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:WSL_UTF8 = '1'
+          New-NetFirewallRule -DisplayName 'Trial server' -Direction Inbound -Protocol TCP -LocalPort $env:TRIAL_PORT -Action Block | Out-Null
+          $image = Join-Path $env:RUNNER_TEMP 'linux.tar.gz'
+          Invoke-WebRequest -Uri 'https://cloud-images.ubuntu.com/wsl/jammy/20250318/ubuntu-jammy-wsl-${{ matrix.linux }}-ubuntu22.04lts.rootfs.tar.gz' -OutFile $image
+          if ((Get-FileHash $image -Algorithm SHA256).Hash -ne '${{ matrix.linux_sha256 }}') { throw 'Not the expected image' }
+          wsl --version
+          wsl --status
+          wsl --import trial (Join-Path $env:RUNNER_TEMP 'linux') $image --version 1
+          if ($LASTEXITCODE -ne 0) { throw "wsl --import: $LASTEXITCODE" }
+          wsl -d trial -- uname -srm
+          if ($LASTEXITCODE -ne 0) { throw "wsl: $LASTEXITCODE" }
+
+      - name: Install the server
+        shell: bash
+        timeout-minutes: 15
+        run: wsl -d trial -- bash -s < Scripts/install-trial-server.sh
+
+      - name: Session with the server
+        shell: bash
+        timeout-minutes: 15
+        run: python -I Scripts/session-trial.py --wire .build/debug/wire.exe --port "$TRIAL_PORT" -- wsl -d trial -- bash -s

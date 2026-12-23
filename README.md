@@ -390,6 +390,14 @@ wire is the same program on every platform; these are the differences.
 - *iTerm2*: set **Left Option key** to **Esc+** in Settings > Profiles > Keys for the same result.
 - Terminal.app reports itself through `TERM_PROGRAM` and gets 256 colours; iTerm2 sets `COLORTERM=truecolor` and gets 24-bit colours.
 
+**Windows** — in progress, on the `feat/windows` branch: builds from source, and has the [batch mode](#batch-mode) only. Without `--batch`, wire says so and stops.
+
+- The configuration folder is `%USERPROFILE%\.config\wire`, or `%XDG_CONFIG_HOME%\wire` when that variable holds a full path with its drive. Its files are protected by an access list for your account alone; on a FAT or exFAT volume they are not written.
+- Commands are read, and lines written, in UTF-8. In Windows PowerShell 5, set `$OutputEncoding = [Text.UTF8Encoding]::new($false)` before piping commands with accents.
+- `/put C:\Users\me\notes.txt` works as it is. Between quotes `\` is an escape character: write `/put "C:/Users/me/my notes.txt"`.
+- A file whose name on the server means something else on Windows (`NUL.txt`, `a:b.txt`) is saved under a close name (`_NUL.txt`, `a_b.txt`).
+- `Scripts/session-trial.py` tries a whole session against a server in WSL.
+
 **tmux and screen** — the interface works inside both. For 24-bit colours in tmux, the outer terminal and tmux must both announce them (`COLORTERM=truecolor` must reach wire); otherwise wire uses 256 colours when `TERM` says so.
 
 ---
