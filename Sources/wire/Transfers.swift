@@ -256,13 +256,21 @@ final class TransferManager {
             }
         }
         progress.speed = meter.speed
+
+        // Everything is sent, but the server still has to write it and to give the file its name.
+        // It answers this once done: before, the file cannot be downloaded, and may yet be refused.
+        guard connection.send(message: P7Message(withName: "wired.send_ping", spec: session.protocolSpec)) else {
+            throw Failure(reason: "the server did not confirm that it has the file")
+        }
+        _ = try waitForMessage(named: "wired.ping", on: connection, progress: &progress, isPatient: true)
     }
 
     // MARK: Protocol
 
     /// Reads until the awaited message: a place in the queue is reported, a ping answered,
     /// an error ends the transfer.
-    private func waitForMessage(named name: String, on connection: Connection, progress: inout TransferProgress) throws -> P7Message {
+    private func waitForMessage(named name: String, on connection: Connection, progress: inout TransferProgress,
+                                isPatient: Bool = false) throws -> P7Message {
         let spec = session.protocolSpec
         let deadline = Date().addingTimeInterval(3600)
         var silentReads = 0
@@ -274,7 +282,9 @@ final class TransferManager {
             } catch {
                 // A read gives up after some seconds of silence: while queued, silence is normal.
                 silentReads += 1
-                guard connection.isConnected(), case .queued = progress.state, silentReads < 360 else {
+                var maySayNothing = isPatient
+                if case .queued = progress.state { maySayNothing = true }
+                guard connection.isConnected(), maySayNothing, silentReads < 360 else {
                     throw Failure(reason: "the server did not answer (\(Session.describe(error)))")
                 }
                 continue
