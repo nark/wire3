@@ -142,4 +142,4 @@ jobs:
       - name: Session with the server
         shell: bash
         timeout-minutes: 15
-        run: python -I Scripts/session-trial.py --wire .build/debug/wire.exe --port "$TRIAL_PORT" -- wsl -d trial -- timeout 1500 bash -s
+        run: python -I Scripts/session-trial.py --wire .build/debug/wire.exe --port "$TRIAL_PORT" --repeat 10 -- wsl -d trial -- timeout 1500 bash -s

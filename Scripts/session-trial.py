@@ -50,9 +50,11 @@ class Remote:
         self.command = command
 
     def start(self, script):
+        """Runs a script of one line and leaves it running. Its standard input stays open: once it is
+        closed, version 1 of WSL ends what it started."""
         process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         process.stdin.write(script.encode())
-        process.stdin.close()
+        process.stdin.flush()
         return process
 
     def run(self, script, required=True):
@@ -174,6 +176,11 @@ class Wire:
             reader.join(10)
         return code
 
+    def tell(self, name):
+        """The last lines about a transfer, without its progress."""
+        for line in [line for line in self.lines if name in line and "%" not in line][-4:]:
+            show("    | " + line)
+
     def dump(self):
         for line in self.lines[-40:]:
             show("    | " + line)
@@ -220,9 +227,9 @@ def first_session(options, server, home, work):
     # The witness: another client, on the system of the server, that listens to the same chat.
     log = f"{server.folder}/witness.log"
     witness = server.remote.start(
-        f"export XDG_CONFIG_HOME='{server.folder}/witness' WIRE_PASSWORD=\n"
+        f"export XDG_CONFIG_HOME='{server.folder}/witness' WIRE_PASSWORD=; "
         f"(for i in $(seq 600); do [ -f '{server.folder}/say' ] && break; sleep 0.5; done; cat '{server.folder}/say'; sleep 5)"
-        f" | wire --batch --nick Witness guest@127.0.0.1:{server.port} > '{log}' 2>&1\n")
+        f" | wire --batch --nick Witness guest@127.0.0.1:{server.port} > '{log}' 2>&1; exit\n")
     wait_until(lambda: "You are in" in server.remote.run(f"cat '{log}' 2>/dev/null || true"))
 
     wire = Wire(options.wire, f"admin@{options.host}:{options.port}", home, password,
@@ -260,12 +267,28 @@ def first_session(options, server, home, work):
             expected = hashlib.sha256(content).hexdigest()
             wire.send(f'/put "{local.replace(chr(92), "/")}" /Uploads')
             wire.send("/wait")
-            wire.send(f"/get \"/Uploads/{name}\"")
+            wire.send("/whois Trial")
+            wire.expect(r"Client", 600)
+            # wire says "done" once everything is sent, and the server gives the file its name a moment
+            # later: asked for in between, it answers "internal error". Not the matter of this trial.
+            uploaded = wait_until(lambda: server.sha256(f"/Uploads/{name}") == expected)
+            if not check(f"{name} ({len(content)} bytes): on the server", uploaded):
+                wire.tell(name)
+            wire.send(f'/get "/Uploads/{name}"')
             wire.send("/wait")
             wire.send("/whois Trial")
             wire.expect(r"Client", 600)
-            check(f"{name} ({len(content)} bytes): on the server", server.sha256(f"/Uploads/{name}") == expected)
-            check(f"{name}: downloaded back", digest(os.path.join(incoming, name)) == expected)
+            if not check(f"{name}: downloaded back", digest(os.path.join(incoming, name)) == expected):
+                wire.tell(name)
+        # Again and again: what depends on the moment shows sooner or later.
+        for number in range(options.repeat):
+            again = f"large-{number}.bin"
+            wire.send(f'/get "/Uploads/large.bin" "{os.path.join(incoming, again).replace(chr(92), "/")}"')
+            wire.send("/wait")
+            wire.send("/whois Trial")
+            wire.expect(r"Client", 600)
+            if not check(f"large.bin: downloaded again as {again}", digest(os.path.join(incoming, again)) == expected):
+                wire.tell("large.bin")
 
         # Typed as on Windows, with backslashes and no quotes.
         if WINDOWS:
@@ -275,7 +298,7 @@ def first_session(options, server, home, work):
             wire.send("/wait")
             wire.send("/whois Trial")
             wire.expect(r"Client", 60)
-            check("a path with backslashes is understood", server.sha256("/Uploads/plain.bin") == digest(local))
+            check("a path with backslashes is understood", wait_until(lambda: server.sha256("/Uploads/plain.bin") == digest(local)))
 
         # Names that are ordinary where the server runs, and are not files on Windows.
         for name, local in (("a:b.txt", "a_b.txt"), ("NUL.txt", "_NUL.txt")):
@@ -340,6 +363,7 @@ def main():
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--megabytes", type=int, default=40)
+    parser.add_argument("--repeat", type=int, default=2, help="more downloads of the large file")
     parser.add_argument("command", nargs="+")
     options = parser.parse_args()
     if options.port == 4871:
