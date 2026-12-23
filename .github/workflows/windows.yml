@@ -79,50 +79,19 @@ jobs:
           wsl -d trial -- uname -srm
           if ($LASTEXITCODE -ne 0) { throw "wsl: $LASTEXITCODE" }
 
+      # By PowerShell and files: through the pipes of Git Bash, wsl.exe may never end.
       - name: Install the server
         shell: pwsh
-        timeout-minutes: 14
-        run: |
-          function Run($what, $arguments, $source, $seconds) {
-            $files = 'in', 'out', 'err' | ForEach-Object { Join-Path $env:RUNNER_TEMP "linux.$_" }
-            Copy-Item $source $files[0]
-            $process = Start-Process wsl -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardInput $files[0] -RedirectStandardOutput $files[1] -RedirectStandardError $files[2]
-            $null = $process.Handle
-            $ended = $process.WaitForExit($seconds * 1000)
-            Write-Host "== ${what}: $(if ($ended) { "status $($process.ExitCode)" } else { 'no end' })"
-            Get-Content $files[1], $files[2] -Tail 60
-            if (-not $ended) { Stop-Process -Id $process.Id -Force }
-            return
-          }
-          $hello = Join-Path $env:RUNNER_TEMP 'hello.sh'
-          Set-Content $hello "echo read from standard input`n" -NoNewline
-          Run 'command' '-d trial -- echo hello' $hello 40
-          Run 'standard input' '-d trial -- bash -s' $hello 40
-          Run 'installation' '-d trial -- timeout -k 10 500 bash -x -s' 'Scripts/install-trial-server.sh' 540
-          Run 'processes' '-d trial -- ps axf' $hello 40
-          Run 'version' '-d trial -- wired3 --version' $hello 40
-
-      - name: Look at the server on WSL 1
-        if: matrix.wsl == 1
-        shell: bash
         timeout-minutes: 12
         run: |
-          cat > "$RUNNER_TEMP/look.sh" <<'END'
-          exec 2>&1
-          mkdir -p /tmp/look/etc /tmp/look/files; cd /tmp/look
-          printf '[server]\nfiles = files\nport = 24871\n\n[settings]\ntrackers = []\nregister_with_trackers = false\n' > etc/config.ini
-          apt-get install -y -qq strace sqlite3 < /dev/null > /dev/null 2>&1
-          timeout 200 wired3 --working-directory /tmp/look --spec /usr/share/wired3/wired.xml > /dev/null 2>&1 < /dev/null &
-          for i in $(seq 18); do sleep 10; date +%T; ls -la /tmp/look | grep db; grep -q 'listening on port' wired.log && break; done
-          sed 's/PASSWORD: [^ ]*/PASSWORD: (hidden)/' wired.log
-          for t in /proc/$(pgrep -x wired3 | head -1)/task/*; do cat $t/status | grep -E '^(Name|State|Pid)' | tr '\n' ' '; echo; done
-          pkill -9 wired3; sleep 2; rm -rf wired3.db* wired.log wired-identity*
-          timeout 40 strace -f -tt -e trace=\!mmap,munmap,mprotect,madvise,clock_gettime -o trace.txt wired3 --working-directory /tmp/look --spec /usr/share/wired3/wired.xml > /dev/null 2>&1 < /dev/null
-          grep -v 'PASSWORD' trace.txt | tail -70 | cut -c1-200
-          echo; tail -3 wired.log | sed 's/PASSWORD: [^ ]*/PASSWORD: (hidden)/'
-          rm -rf /tmp/look
-          END
-          wsl -d trial -- timeout 420 bash -s < "$RUNNER_TEMP/look.sh"
+          $files = 'out', 'err' | ForEach-Object { Join-Path $env:RUNNER_TEMP "linux.$_" }
+          $process = Start-Process wsl -ArgumentList '-d trial -- timeout -k 10 600 bash -s' -PassThru -NoNewWindow `
+            -RedirectStandardInput Scripts/install-trial-server.sh -RedirectStandardOutput $files[0] -RedirectStandardError $files[1]
+          $null = $process.Handle
+          $ended = $process.WaitForExit(630000)
+          Get-Content $files -Tail 30
+          if (-not $ended) { Stop-Process -Id $process.Id -Force; throw 'The installation does not end' }
+          if ($process.ExitCode -ne 0) { throw "The installation failed: $($process.ExitCode)" }
 
       - name: Install Swift
         shell: pwsh
