@@ -29,6 +29,6 @@ curl -fsSL --retry 3 -o "$folder/wired3.deb" "https://github.com/nark/WiredSwift
 curl -fsSL --retry 3 -o "$folder/wire.deb" "https://github.com/nark/wire3/releases/download/$tag/wire_3.0.beta.25%2B51_$arch.deb" < /dev/null
 printf '%s  %s\n' "$server" "$folder/wired3.deb" "$client" "$folder/wire.deb" | sha256sum -c -
 chmod 755 "$folder"
-apt-get install -y -qq --no-install-recommends "$folder/wired3.deb" "$folder/wire.deb" < /dev/null > "$folder/log" 2>&1 || { tail -20 "$folder/log" >&2; exit 1; }
+apt-get install -y -qq --no-install-recommends "$folder/wired3.deb" "$folder/wire.deb" < /dev/null
 wired3 --version
 wire --version

@@ -49,6 +49,39 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # A real server, the published one, in a Linux of this machine. Nothing outside can reach it.
+      # Before Swift: it is quick, and tells at once whether this machine can.
+      - name: Start Linux
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:WSL_UTF8 = '1'
+          New-NetFirewallRule -DisplayName 'Trial server' -Direction Inbound -Protocol TCP -LocalPort $env:TRIAL_PORT -Action Block | Out-Null
+          wsl --status
+          if ($LASTEXITCODE -ne 0) {
+            Get-WindowsOptionalFeature -Online | Where-Object FeatureName -match 'Linux|VirtualMachinePlatform' | Format-Table FeatureName, State
+            wsl --install --no-distribution --enable-wsl1 --web-download
+            Write-Host "wsl --install: $LASTEXITCODE"
+            wsl --status
+          }
+          $image = Join-Path $env:RUNNER_TEMP 'linux.tar.gz'
+          Invoke-WebRequest -Uri 'https://cloud-images.ubuntu.com/wsl/jammy/20250318/ubuntu-jammy-wsl-${{ matrix.linux }}-ubuntu22.04lts.rootfs.tar.gz' -OutFile $image
+          if ((Get-FileHash $image -Algorithm SHA256).Hash -ne '${{ matrix.linux_sha256 }}') { throw 'Not the expected image' }
+          wsl --import trial (Join-Path $env:RUNNER_TEMP 'linux') $image --version 1
+          if ($LASTEXITCODE -ne 0) { throw "wsl --import: $LASTEXITCODE" }
+          wsl -d trial -- uname -srm
+          if ($LASTEXITCODE -ne 0) { throw "wsl: $LASTEXITCODE" }
+
+      # Bounded inside Linux too: the end of a step does not always end what runs there.
+      - name: Install the server
+        shell: bash
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          echo 'echo "scripts are read from standard input"' | wsl -d trial -- timeout 30 bash -s
+          wsl -d trial -- timeout -k 10 600 bash -x -s < Scripts/install-trial-server.sh
+
       - name: Install Swift
         shell: pwsh
         run: |
@@ -95,30 +128,7 @@ jobs:
           echo "$message"
           [[ $status == 1 && "$message" == *"--batch"* ]]
 
-      # A real server, the published one, in a Linux of this machine. Nothing outside can reach it.
-      - name: Start Linux
-        id: linux
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:WSL_UTF8 = '1'
-          New-NetFirewallRule -DisplayName 'Trial server' -Direction Inbound -Protocol TCP -LocalPort $env:TRIAL_PORT -Action Block | Out-Null
-          $image = Join-Path $env:RUNNER_TEMP 'linux.tar.gz'
-          Invoke-WebRequest -Uri 'https://cloud-images.ubuntu.com/wsl/jammy/20250318/ubuntu-jammy-wsl-${{ matrix.linux }}-ubuntu22.04lts.rootfs.tar.gz' -OutFile $image
-          if ((Get-FileHash $image -Algorithm SHA256).Hash -ne '${{ matrix.linux_sha256 }}') { throw 'Not the expected image' }
-          wsl --version
-          wsl --status
-          wsl --import trial (Join-Path $env:RUNNER_TEMP 'linux') $image --version 1
-          if ($LASTEXITCODE -ne 0) { throw "wsl --import: $LASTEXITCODE" }
-          wsl -d trial -- uname -srm
-          if ($LASTEXITCODE -ne 0) { throw "wsl: $LASTEXITCODE" }
-
-      - name: Install the server
-        shell: bash
-        timeout-minutes: 15
-        run: wsl -d trial -- bash -s < Scripts/install-trial-server.sh
-
       - name: Session with the server
         shell: bash
         timeout-minutes: 15
-        run: python -I Scripts/session-trial.py --wire .build/debug/wire.exe --port "$TRIAL_PORT" -- wsl -d trial -- bash -s
+        run: python -I Scripts/session-trial.py --wire .build/debug/wire.exe --port "$TRIAL_PORT" -- wsl -d trial -- timeout 1500 bash -s
