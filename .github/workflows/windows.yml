@@ -1,6 +1,5 @@
 name: Windows
 
-# Batch mode alone: the full-screen interface is not written for Windows.
 on:
   # A manual start needs this file on the main branch: until then, each push to the branch runs it.
   push:
@@ -93,12 +92,13 @@ jobs:
         run: swift test $env:FLAGS.Split()
 
       - name: Smoke test
+        id: smoke
         shell: bash
         run: |
           set -euo pipefail
           .build/debug/wire.exe --version
           .build/debug/wire.exe --help > /dev/null
-          # Without --batch: a refusal that says what to do, not half an interface.
+          # Without a console: a refusal that says what to do.
           status=0
           message="$(.build/debug/wire.exe guest@127.0.0.1:1 2>&1 < /dev/null)" || status=$?
           echo "$message"
@@ -124,6 +124,19 @@ jobs:
         shell: bash
         timeout-minutes: 15
         run: python -I Scripts/session-trial.py --wire .build/debug/wire.exe --port "$TRIAL_PORT" --repeat 10 -- wsl -d trial -- bash -s
+
+      # Each even when the previous one failed: they do not say the same thing.
+      - name: Interface in a pseudo console
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 10
+        run: python -I Scripts/screen-trial.py --wire .build/debug/wire.exe --backend conpty --port "$TRIAL_PORT" -- wsl -d trial -- bash -s
+
+      - name: Interface in a classic console window
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 16
+        run: python -I Scripts/screen-trial.py --wire .build/debug/wire.exe --backend classic --port "$TRIAL_PORT" -- wsl -d trial -- bash -s
 
   package:
     name: Package without Swift (Windows ${{ matrix.arch }})
@@ -183,3 +196,8 @@ jobs:
         shell: bash
         timeout-minutes: 15
         run: python -I Scripts/session-trial.py --wire package/wire.exe --package --port "$TRIAL_PORT" --megabytes 20 --repeat 1 -- wsl -d trial -- bash -s
+
+      - name: Interface in a pseudo console
+        shell: bash
+        timeout-minutes: 10
+        run: python -I Scripts/screen-trial.py --wire package/wire.exe --backend conpty --port "$TRIAL_PORT" -- wsl -d trial -- bash -s

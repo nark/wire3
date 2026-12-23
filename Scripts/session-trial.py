@@ -50,7 +50,9 @@ class Remote:
     One, and not one per command: version 1 of WSL ends what runs in the others when one ends."""
 
     def __init__(self, command):
-        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                        # Not in the console of this script, which screen-trial.py watches.
+                                        creationflags=0x08000000 if WINDOWS else 0)
         self.answers = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
         self._send("T=$(mktemp -d)")
@@ -520,4 +522,5 @@ def main():
     sys.exit(0 if failures == 0 else 1)
 
 
-main()
+if __name__ == "__main__":
+    main()
