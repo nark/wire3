@@ -179,9 +179,8 @@ public final class Engine {
         chatNames.first(where: { $0.id == id })?.name ?? (id == 1 ? "Public Chat" : "Chat \(id)")
     }
 
-    public func users(inChat id: UInt32) -> [User] {
-        (rooms[id]?.users ?? []).sorted { $0.nick.lowercased() < $1.nick.lowercased() }
-    }
+    /// In the order they arrived, as the server lists them.
+    public func users(inChat id: UInt32) -> [User] { rooms[id]?.users ?? [] }
 
     public func topic(ofChat id: UInt32) -> String { rooms[id]?.topic ?? "" }
 
@@ -215,9 +214,9 @@ public final class Engine {
         let lowered = prefix.lowercased()
         var names: [String] = []
         if case .chat(let id) = current.kind {
-            names = users(inChat: id).map { $0.nick }
+            names = users(inChat: id).map { $0.nick }.sorted { $0.lowercased() < $1.lowercased() }
         } else {
-            for id in rooms.keys.sorted() { names.append(contentsOf: users(inChat: id).map { $0.nick }) }
+            for id in rooms.keys.sorted() { names.append(contentsOf: users(inChat: id).map { $0.nick }.sorted { $0.lowercased() < $1.lowercased() }) }
         }
         var seen = Set<String>()
         return names.filter { $0.lowercased().hasPrefix(lowered) && seen.insert($0).inserted }

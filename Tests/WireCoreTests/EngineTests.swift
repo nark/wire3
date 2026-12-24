@@ -97,7 +97,7 @@ final class EngineTests: XCTestCase {
     func testUsersComeAndGo() {
         let harness = Harness()
         harness.connect()
-        XCTAssertEqual(harness.engine.users(inChat: 1).map { $0.nick }, ["Ana", "Bip", "me"])
+        XCTAssertEqual(harness.engine.users(inChat: 1).map { $0.nick }, ["me", "Ana", "Bip"])
         harness.engine.receive(.userJoin(chat: 1, User(id: 10, nick: "Zoé")))
         XCTAssertEqual(harness.lastPrinted, "[#Public Chat] -- Zoé joined.")
         harness.engine.receive(.userLeave(chat: 1, id: 8))
@@ -128,7 +128,7 @@ final class EngineTests: XCTestCase {
         harness.connect()
         // The connection a transfer runs on has a number of its own and joins no room.
         harness.engine.receive(.userStatus(chat: 1, User(id: 50, nick: "me")))
-        XCTAssertEqual(harness.engine.users(inChat: 1).map { $0.id }, [8, 9, 7])
+        XCTAssertEqual(harness.engine.users(inChat: 1).map { $0.id }, [7, 8, 9])
         XCTAssertEqual(harness.printed, [])
     }
 
@@ -537,8 +537,8 @@ final class EngineTests: XCTestCase {
         let harness = Harness()
         harness.connect()
         harness.type("/who")
-        XCTAssertEqual(harness.printed, ["[#Public Chat] -- 3 in Public Chat:", "[#Public Chat] --   Ana",
-                                         "[#Public Chat] --   Bip (idle)", "[#Public Chat] --   me"])
+        XCTAssertEqual(harness.printed, ["[#Public Chat] -- 3 in Public Chat:", "[#Public Chat] --   me",
+                                         "[#Public Chat] --   Ana", "[#Public Chat] --   Bip (idle)"])
     }
 
     func testHelpListsEveryCommand() {
