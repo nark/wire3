@@ -2,6 +2,15 @@
 
 All notable changes to wire are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+## [3.0-beta.27+54] - 2026-12-24
+
+### Bug Fixes
+- People are listed in the order they arrived ([`3429551`](https://github.com/nark/wire3/commit/3429551aa291f3f8d590762714a2a6985a051873))
+
+
+### Documentation
+- What to know before installing 3.0 beta 27 ([`6879736`](https://github.com/nark/wire3/commit/6879736d42b49af4e788b0731f6a89b88c47ff83))
+
 ## [3.0-beta.26+53] - 2026-12-24
 
 ### Bug Fixes
