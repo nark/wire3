@@ -127,6 +127,8 @@ The changelog is generated from these messages with
 
 > **Branch protection**: never commit directly to `main`.
 
+A dependency added or removed goes in `Scripts/licences/components.json`; then run `python3 Scripts/third-party-licences.py update` after `swift package resolve`. CI fails when a dependency is missing from `THIRD_PARTY_LICENSES.txt`.
+
 ---
 
 ## Architecture overview
