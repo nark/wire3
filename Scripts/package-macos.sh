@@ -10,7 +10,7 @@
 #   APPLE_SIGN_IDENTITY     codesign identity; without it the binary is ad-hoc signed
 #
 # Output: dist/wire-<version>+<build>-macos.tar.gz holding
-#   bin/wire  share/wire/wired.xml  README.md  LICENSE  CHANGELOG.md
+#   bin/wire  share/wire/wired.xml  README.md  LICENSE  THIRD_PARTY_LICENSES.txt  CHANGELOG.md
 
 set -euo pipefail
 
@@ -47,7 +47,7 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/bin" "$STAGE/share/wire"
 cp "$BIN_PATH" "$STAGE/bin/wire"
 cp "$SPEC" "$STAGE/share/wire/wired.xml"
-cp "$ROOT_DIR/README.md" "$ROOT_DIR/LICENSE" "$ROOT_DIR/CHANGELOG.md" "$STAGE/"
+cp "$ROOT_DIR/README.md" "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_LICENSES.txt" "$ROOT_DIR/CHANGELOG.md" "$STAGE/"
 
 if [[ -n "${APPLE_SIGN_IDENTITY:-}" ]]; then
     codesign --force --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" "$STAGE/bin/wire"

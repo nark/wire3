@@ -149,7 +149,7 @@ here="$(cd "$(dirname "$self")/.." && pwd)"
 libraries="$here/lib/wire"
 '"$FIND_LIBRARIES"'
 exec "$here/lib/wire/wire-bin" "$@"'
-cp "$ROOT_DIR/README.md" "$ROOT_DIR/LICENSE" "$ROOT_DIR/CHANGELOG.md" "$TAR_STAGE/"
+cp "$ROOT_DIR/README.md" "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_LICENSES.txt" "$ROOT_DIR/CHANGELOG.md" "$TAR_STAGE/"
 "$TAR_STAGE/bin/wire" --version
 tar -C "$WORK_DIR" -czf "$OUT_DIR/$TAR_NAME.tar.gz" "$TAR_NAME"
 
@@ -162,8 +162,9 @@ libraries=/usr/lib/wire
 exec /usr/lib/wire/wire-bin "$@"'
 stage "$DEB_STAGE/usr" "$SYSTEM_LAUNCHER"
 mkdir -p "$DEB_STAGE/DEBIAN" "$DEB_STAGE/usr/share/doc/wire"
-cp "$ROOT_DIR/README.md" "$ROOT_DIR/CHANGELOG.md" "$DEB_STAGE/usr/share/doc/wire/"
-cp "$ROOT_DIR/LICENSE" "$DEB_STAGE/usr/share/doc/wire/copyright"
+cp "$ROOT_DIR/README.md" "$ROOT_DIR/THIRD_PARTY_LICENSES.txt" "$ROOT_DIR/CHANGELOG.md" "$DEB_STAGE/usr/share/doc/wire/"
+# copyright holds everything: it is the one file a system set up without documentation keeps.
+{ cat "$ROOT_DIR/LICENSE"; echo; echo; cat "$ROOT_DIR/THIRD_PARTY_LICENSES.txt"; } > "$DEB_STAGE/usr/share/doc/wire/copyright"
 
 printf '%s\n' \
     "Package: wire" \
@@ -189,6 +190,7 @@ dpkg-deb -x "$OUT_DIR/$DEB_NAME" "$VERIFY_DIR"
 file "$VERIFY_DIR/usr/lib/wire/wire-bin" | grep -q "$FILE_ARCH_TOKEN"
 test -x "$VERIFY_DIR/usr/bin/wire"
 test -f "$VERIFY_DIR/usr/share/wire/wired.xml"
+grep -q 'libxml2' "$VERIFY_DIR/usr/share/doc/wire/copyright"
 # The extracted program must start with the libraries of the package alone.
 LD_LIBRARY_PATH="$VERIFY_DIR/usr/lib/wire" "$VERIFY_DIR/usr/lib/wire/wire-bin" --version
 if LD_LIBRARY_PATH="$VERIFY_DIR/usr/lib/wire" ldd "$VERIFY_DIR/usr/lib/wire/wire-bin" | grep -E '/swift/|not found'; then
@@ -210,6 +212,8 @@ if [[ "$RPM_ENABLE" == "1" ]]; then
     mkdir -p "$RPM_ROOT" "$RPMBUILD_DIR/BUILD" "$RPMBUILD_DIR/RPMS" "$RPMBUILD_DIR/SRPMS" \
         "$RPMBUILD_DIR/SOURCES" "$RPMBUILD_DIR/SPECS"
     stage "$RPM_ROOT/usr" "$SYSTEM_LAUNCHER"
+    mkdir -p "$RPM_ROOT/usr/share/licenses/wire"
+    install -m 0644 "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_LICENSES.txt" "$RPM_ROOT/usr/share/licenses/wire/"
     tar -C "$RPM_ROOT" -czf "$RPMBUILD_DIR/SOURCES/rootfs.tar.gz" .
 
     # The libraries of the package are its own business: announced to the system, another
@@ -247,6 +251,7 @@ if [[ "$RPM_ENABLE" == "1" ]]; then
         echo "cp -a . %{buildroot}/"
         echo ""
         echo "%files"
+        echo "%license /usr/share/licenses/wire"
         echo "/usr/bin/wire"
         echo "/usr/lib/wire"
         echo "/usr/share/wire"
@@ -257,6 +262,7 @@ if [[ "$RPM_ENABLE" == "1" ]]; then
         --define "dist %{nil}"
     cp "$RPMBUILD_DIR/RPMS/$RPM_ARCH/"*.rpm "$OUT_DIR/$RPM_NAME"
     file "$OUT_DIR/$RPM_NAME" | grep -Eq "${RPM_ARCH}|x86-64|RPM"
+    grep -q '^/usr/share/licenses/wire/THIRD_PARTY_LICENSES.txt$' <<< "$(rpm -qp --licensefiles "$OUT_DIR/$RPM_NAME")"
     if rpm -qp --provides "$OUT_DIR/$RPM_NAME" | grep '\.so'; then
         echo "error: the RPM announces its private libraries" >&2
         exit 1
