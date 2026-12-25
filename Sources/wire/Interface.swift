@@ -3,14 +3,6 @@
 import Foundation
 import WireCore
 
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#elseif canImport(Darwin)
-import Darwin
-#endif
-
 final class Interface {
     private let client: Client
     private let depth: ColorDepth
@@ -22,7 +14,7 @@ final class Interface {
     private var redrawPending = false
     private var pasting = false
     private var pageRows = 10
-    private let signals = SignalWatcher()
+    private let events = ScreenEvents()
     private var keyboard: KeyboardReader?
     private var leaving = false
 
@@ -32,20 +24,14 @@ final class Interface {
     }
 
     func start() {
-        Terminal.remember(descriptor: STDIN_FILENO)
-        // The library prints on standard output: it would land in the middle of the screen.
-        let screen = OutputRedirection.divertStandardOutput(toStandardError: false)
-        Terminal.setOutput(screen)
-        Terminal.enterRawMode()
-        Terminal.enterScreen()
+        Terminal.takeScreen()
 
         client.engine.onChange = { [weak self] in self?.scheduleRedraw() }
         client.onQuit = { [weak self] in self?.leave(code: 0) }
         client.session.onGiveUp = { [weak self] in self?.connectionGivenUp() }
 
-        signals.watch(SIGWINCH) { [weak self] in self?.redraw(force: true) }
-        signals.watch(SIGTERM) { [weak self] in self?.leave(code: 0) }
-        signals.watch(SIGHUP) { [weak self] in self?.leave(code: 0) }
+        events.watch(resize: { [weak self] in self?.redraw(force: true) },
+                     end: { [weak self] in self?.leave(code: 0) })
 
         let reader = KeyboardReader(handler: { [weak self] bytes in self?.receive(bytes) },
                                     onEnd: { [weak self] in self?.leave(code: 0) })
@@ -197,7 +183,7 @@ final class Interface {
         var rows: [String] = []
         rows.reserveCapacity(layout.grid.height)
         for row in 0..<layout.grid.height {
-            let rendered = layout.grid.rendered(row: row, depth: depth)
+            let rendered = layout.grid.rendered(row: row, depth: depth, placing: Terminal.placesAfterWideCharacters)
             rows.append(rendered)
             if full || previousRows[row] != rendered {
                 output += "\u{1B}[\(row + 1);1H\u{1B}[0m" + rendered

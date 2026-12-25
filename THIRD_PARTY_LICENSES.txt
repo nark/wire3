@@ -13,16 +13,18 @@ This product includes software developed by the "Marcin Krzyzanowski" (http://kr
   - mldsa-native
   - Queuer
   - Socket.swift
+  - zlib
   - DataCompression
   - Swift runtime and Foundation
   - ICU
   - libxml2
   - liblzma (XZ Utils)
+  - Visual C++ runtime
 
 ================================================================================
 AEXML
 https://github.com/tadija/AEXML
-Used: on the Mac and on Linux
+Used: on every system
 ================================================================================
 
 Copyright (c) 2014-2019 Marko Tadić <tadija@me.com> http://tadija.net
@@ -48,7 +50,7 @@ SOFTWARE.
 ================================================================================
 CryptoSwift
 https://github.com/krzyzanowskim/CryptoSwift
-Used: on the Mac and on Linux
+Used: on every system
 ================================================================================
 
 Copyright (C) 2014-3099 Marcin Krzyżanowski <marcin.krzyzanowski@gmail.com>
@@ -66,7 +68,7 @@ Permission is granted to anyone to use this software for any purpose,including c
 ================================================================================
 Swift Crypto
 https://github.com/apple/swift-crypto
-Used: on the Mac and on Linux
+Used: on every system
 ================================================================================
 
                                  Apache License
@@ -317,7 +319,7 @@ This product contains a derivation of various files from SwiftNIO.
 ================================================================================
 BoringSSL (part of Swift Crypto)
 https://boringssl.googlesource.com/boringssl
-Used: on Linux
+Used: on Linux and Windows
 ================================================================================
 
 Copyright 2014-2025 The BoringSSL Authors
@@ -540,7 +542,7 @@ BoringSSL is licensed under the Apache License 2.0:
 ================================================================================
 mlkem-native
 https://github.com/pq-code-package/mlkem-native
-Used: on the Mac and on Linux
+Used: on every system
 ================================================================================
 
 mlkem-native is a fork of the public domain Kyber reference
@@ -859,7 +861,7 @@ Apache-2.0 license
 ================================================================================
 mldsa-native
 https://github.com/pq-code-package/mldsa-native
-Used: on the Mac and on Linux
+Used: on every system
 ================================================================================
 
 mldsa-native is a fork of the public domain Dilithium reference implementation,
@@ -1171,7 +1173,7 @@ Apache-2.0 license for mldsa-native content
 ================================================================================
 Queuer
 https://github.com/FabrizioBrancati/Queuer
-Used: on the Mac and on Linux
+Used: on every system
 ================================================================================
 
 MIT License
@@ -1199,7 +1201,7 @@ SOFTWARE.
 ================================================================================
 Socket.swift
 https://github.com/BiAtoms/Socket.swift
-Used: on the Mac and on Linux
+Used: on every system
 ================================================================================
 
 MIT License
@@ -1223,6 +1225,33 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+================================================================================
+zlib
+https://zlib.net
+Used: on Windows, in a copy altered by SwiftNIO and Wired
+================================================================================
+
+Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler
+
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+Jean-loup Gailly        Mark Adler
+jloup@gzip.org          madler@alumni.caltech.edu
 
 ================================================================================
 DataCompression
@@ -1435,7 +1464,7 @@ Used: on the Mac
 ================================================================================
 Swift runtime and Foundation
 https://github.com/swiftlang
-Used: on Linux
+Used: on Linux and Windows
 ================================================================================
 
                                  Apache License
@@ -1673,7 +1702,7 @@ above and these exceptions:
 ================================================================================
 ICU
 https://github.com/unicode-org/icu
-Used: on Linux
+Used: on Linux and Windows
 ================================================================================
 
 UNICODE LICENSE V3
@@ -2169,7 +2198,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================================
 libxml2
 https://gitlab.gnome.org/GNOME/libxml2
-Used: in the packages for Linux
+Used: in the packages for Linux and Windows
 ================================================================================
 
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
@@ -2259,3 +2288,14 @@ and others.
 
 liblzma is in the public domain. You can do whatever you want with the files that have been put into
 the public domain. As usual, this software is provided "as is", without any warranty.
+
+================================================================================
+Visual C++ runtime
+https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+Used: in the packages for Windows
+================================================================================
+
+The package of wire for Windows holds files of the Visual C++ runtime (msvcp140.dll, vcruntime140.dll and the like), unchanged.
+They belong to Microsoft Corporation and are not open source. Microsoft lists them among the files that a program made
+with Visual Studio may carry, under the terms of the Microsoft Visual Studio licence:
+https://learn.microsoft.com/visualstudio/releases/2022/redistribution

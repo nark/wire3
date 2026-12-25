@@ -21,7 +21,7 @@
     {
       "name": "AEXML",
       "address": "https://github.com/tadija/AEXML",
-      "used": "on the Mac and on Linux",
+      "used": "on every system",
       "package": "aexml",
       "texts": [
         "AEXML/LICENSE"
@@ -30,7 +30,7 @@
     {
       "name": "CryptoSwift",
       "address": "https://github.com/krzyzanowskim/CryptoSwift",
-      "used": "on the Mac and on Linux",
+      "used": "on every system",
       "package": "cryptoswift",
       "texts": [
         "CryptoSwift/LICENSE"
@@ -39,7 +39,7 @@
     {
       "name": "Swift Crypto",
       "address": "https://github.com/apple/swift-crypto",
-      "used": "on the Mac and on Linux",
+      "used": "on every system",
       "package": "swift-crypto",
       "texts": [
         "swift-crypto/LICENSE.txt",
@@ -49,7 +49,7 @@
     {
       "name": "BoringSSL (part of Swift Crypto)",
       "address": "https://boringssl.googlesource.com/boringssl",
-      "used": "on Linux",
+      "used": "on Linux and Windows",
       "texts": [
         "boringssl.txt",
         "swift-crypto/LICENSE.txt"
@@ -58,7 +58,7 @@
     {
       "name": "mlkem-native",
       "address": "https://github.com/pq-code-package/mlkem-native",
-      "used": "on the Mac and on Linux",
+      "used": "on every system",
       "texts": [
         "WiredSwift/Sources/CWiredPQ/vendor/mlkem-native/LICENSE"
       ]
@@ -66,7 +66,7 @@
     {
       "name": "mldsa-native",
       "address": "https://github.com/pq-code-package/mldsa-native",
-      "used": "on the Mac and on Linux",
+      "used": "on every system",
       "texts": [
         "WiredSwift/Sources/CWiredPQ/vendor/mldsa-native/LICENSE"
       ]
@@ -74,7 +74,7 @@
     {
       "name": "Queuer",
       "address": "https://github.com/FabrizioBrancati/Queuer",
-      "used": "on the Mac and on Linux",
+      "used": "on every system",
       "package": "queuer",
       "texts": [
         "Queuer/LICENSE"
@@ -83,9 +83,17 @@
     {
       "name": "Socket.swift",
       "address": "https://github.com/BiAtoms/Socket.swift",
-      "used": "on the Mac and on Linux",
+      "used": "on every system",
       "texts": [
         "WiredSwift/Vendor/SocketSwift/LICENSE"
+      ]
+    },
+    {
+      "name": "zlib",
+      "address": "https://zlib.net",
+      "used": "on Windows, in a copy altered by SwiftNIO and Wired",
+      "texts": [
+        "WiredSwift/Vendor/Zlib/LICENSE"
       ]
     },
     {
@@ -100,7 +108,7 @@
     {
       "name": "Swift runtime and Foundation",
       "address": "https://github.com/swiftlang",
-      "used": "on Linux",
+      "used": "on Linux and Windows",
       "texts": [
         "swift.txt"
       ]
@@ -108,7 +116,7 @@
     {
       "name": "ICU",
       "address": "https://github.com/unicode-org/icu",
-      "used": "on Linux",
+      "used": "on Linux and Windows",
       "texts": [
         "icu.txt"
       ]
@@ -116,7 +124,7 @@
     {
       "name": "libxml2",
       "address": "https://gitlab.gnome.org/GNOME/libxml2",
-      "used": "in the packages for Linux",
+      "used": "in the packages for Linux and Windows",
       "texts": [
         "libxml2.txt"
       ]
@@ -127,6 +135,14 @@
       "used": "in the packages for Linux",
       "texts": [
         "liblzma.txt"
+      ]
+    },
+    {
+      "name": "Visual C++ runtime",
+      "address": "https://learn.microsoft.com/visualstudio/releases/2022/redistribution",
+      "used": "in the packages for Windows",
+      "texts": [
+        "visual-c-runtime.txt"
       ]
     }
   ],

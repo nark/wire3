@@ -69,6 +69,9 @@ let interactive = !options.batch
 if interactive, !Terminal.isInteractive {
     fail("standard input and output are not a terminal. Use --batch to drive wire from a script.")
 }
+if interactive, let refusal = Terminal.refusal {
+    fail(refusal)
+}
 
 let paths = ConfigPaths(environment: environment, home: NSHomeDirectory())
 let config: WireConfig
@@ -143,10 +146,10 @@ let spec = loadSpec(hint: options.spec)
 let client = Client(spec: spec, account: account, trust: trust, config: config, paths: paths, options: options)
 
 // Both are kept alive by the run loop below.
-var interface: Interface?
 var batch: Batch?
+var interface: Interface?
 if interactive {
-    let depth: ColorDepth = options.noColor ? .none : ColorDepth.detect(environment: environment)
+    let depth: ColorDepth = options.noColor ? .none : Terminal.colorDepth(environment: environment)
     interface = Interface(client: client, depth: depth)
     interface?.start()
 } else {

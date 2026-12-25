@@ -32,6 +32,10 @@ on:
         description: "Build the macOS archive (1/0); 0 when it is built elsewhere, as distribute.sh does"
         required: false
         default: "1"
+      windows_enable:
+        description: Build the zips for Windows (1/0)
+        required: false
+        default: "0"
 
 jobs:
   linux:
@@ -136,12 +140,86 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  windows:
+    name: Windows zip ${{ matrix.arch }}
+    if: ${{ inputs.windows_enable == '1' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-2025
+            platform: windows10
+          - arch: arm64
+            runner: windows-11-arm
+            platform: windows10-arm64
+    env:
+      SWIFT_VERSION: 6.2.4
+      # These runners have a newer Visual C++, whose headers do not expect the clang of Swift 6.2.
+      FLAGS: -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+    steps:
+      # The sources of BoringSSL have long paths.
+      - name: Allow long paths
+        run: git config --global core.longpaths true
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout requested commit
+        if: ${{ inputs.wire_commit != '' }}
+        shell: bash
+        env:
+          COMMIT: ${{ inputs.wire_commit }}
+        run: git checkout "$COMMIT"
+
+      - name: Install Swift
+        uses: ./.github/actions/install-swift
+        with:
+          platform: ${{ matrix.platform }}
+
+      - name: Build
+        run: swift build -c release --product wire $env:FLAGS.Split()
+
+      - name: Package
+        shell: bash
+        env:
+          VERSION: ${{ inputs.marketing_version }}
+          BUILD: ${{ inputs.build_number }}
+        run: python -I Scripts/package-windows.py --arch ${{ matrix.arch }} --build .build/release --out package --zip dist --expect-version "$VERSION" --expect-build "$BUILD"
+
+      # As on a machine without Swift: nothing but Windows in the path.
+      - name: Start it from its zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive dist\*.zip -DestinationPath opened
+          $program = (Get-ChildItem opened -Recurse -Filter wire.exe).FullName
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($option in '--version', '--help') {
+            & $program $option
+            if ($LASTEXITCODE -ne 0) { throw "${option}: $LASTEXITCODE" }
+          }
+
+      - name: Upload the zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
   collect:
     name: Collect packages
     runs-on: ubuntu-latest
-    needs: [linux, macos]
-    # A macOS job left out on purpose does not stop the collection; one that failed does.
-    if: ${{ !cancelled() && needs.linux.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
+    needs: [linux, macos, windows]
+    # A macOS or Windows job left out on purpose does not stop the collection; one that failed does.
+    if: >-
+      ${{ !cancelled() && needs.linux.result == 'success'
+      && (needs.macos.result == 'success' || needs.macos.result == 'skipped')
+      && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
     steps:
       - name: Download Linux archives
         uses: actions/download-artifact@v4
@@ -192,4 +270,20 @@ jobs:
         with:
           name: linux-rpm-packages
           path: rpm/*.rpm
+          if-no-files-found: error
+
+      - name: Download Windows zips
+        if: ${{ inputs.windows_enable == '1' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: windows-*
+          path: windows
+          merge-multiple: true
+
+      - name: Upload Windows zips
+        if: ${{ inputs.windows_enable == '1' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wire-windows-zips
+          path: windows/*
           if-no-files-found: error

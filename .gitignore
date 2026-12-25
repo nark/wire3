@@ -5,6 +5,7 @@ dist/
 out-*/
 .tmp/
 .DS_Store
+__pycache__/
 xcuserdata/
 *.xcodeproj
 

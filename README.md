@@ -1,6 +1,6 @@
 # wire
 
-An interactive terminal client for the **Wired 3** protocol, written in portable Swift for Linux, the BSDs and macOS. It gives the chats, private messages, boards and files of a Wired server in a full-screen text interface, and has a batch mode for scripts.
+An interactive terminal client for the **Wired 3** protocol, written in portable Swift for Linux, the BSDs, macOS and Windows. It gives the chats, private messages, boards and files of a Wired server in a full-screen text interface, and has a batch mode for scripts.
 
 - Public chats, private messages, boards, file browsing, downloads and uploads with resume
 - Full-screen interface drawn with plain ANSI sequences: no curses, no third-party interface library
@@ -274,7 +274,7 @@ wire keeps two files in its configuration folder, both readable by their owner o
 | `config.json` | The bookmarks |
 | `known_servers.json` | The identity of each server already visited |
 
-The folder is `$XDG_CONFIG_HOME/wire` when `XDG_CONFIG_HOME` is set to an absolute path, and `~/.config/wire` otherwise — on Linux, on the BSDs **and on macOS**: wire does not use `~/Library`, the keychain or the user defaults, so that the same files can be copied from one machine to another.
+The folder is `$XDG_CONFIG_HOME/wire` when `XDG_CONFIG_HOME` is set to an absolute path, and `~/.config/wire` otherwise — on Linux, on the BSDs, **on macOS and on Windows** (`%USERPROFILE%\.config\wire`): wire does not use `~/Library`, the keychain or the user defaults, so that the same files can be copied from one machine to another.
 
 ### Bookmarks
 
@@ -391,6 +391,20 @@ wire is the same program on every platform; these are the differences.
 - *Terminal.app*: to move by word with `Option-Left` / `Option-Right` and to use `Alt-1`…`Alt-9`, `Alt-B`, `Alt-F`, tick **Use Option as Meta key** in Settings > Profiles > Keyboard. Without it, `Option-Left` and `Option-Right` still work with the default key table; `Ctrl-N` / `Ctrl-P` change view in any case.
 - *iTerm2*: set **Left Option key** to **Esc+** in Settings > Profiles > Keys for the same result.
 - Terminal.app reports itself through `TERM_PROGRAM` and gets 256 colours; iTerm2 sets `COLORTERM=truecolor` and gets 24-bit colours.
+
+**Windows** — x86-64 and ARM64, from 3.0 beta 29. Windows 11 with Windows Terminal is the place to use it. Extract the zip where you like and run `wire.exe` from a terminal; nothing else is needed, no administrator right is asked for. The program is not signed: the first time, Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+
+- The interface and the batch mode are the same as elsewhere. The interface needs a console that understands escape sequences: Windows Terminal, or the classic console window from Windows 10 1703 on, not set to its legacy mode. Otherwise, and in the window of Git Bash (mintty), wire says so and stops: use Windows Terminal, or `--batch`.
+- Colours are 24-bit; `NO_COLOR` and `--no-color` turn them off.
+- `Alt-1` to `Alt-9` need the digits themselves: with `Shift` on a French keyboard. `Ctrl-N` and `Ctrl-P` change view on any keyboard. The digits of the keypad with `Alt` are for Windows, which makes characters of them.
+- Copying is done by the console: select with the mouse. While a selection is being made in the classic window, Windows holds the program back.
+- A text of several lines is pasted as one message where the console marks what is pasted: Windows Terminal, and the classic window of recent versions of Windows 11. On older ones each line is sent as if it had been typed.
+- When the window is closed, or on `Ctrl-Break`, wire disconnects first. If it is killed from the Task Manager, nothing can put the console back: close that window.
+- The configuration folder is `%USERPROFILE%\.config\wire`, or `%XDG_CONFIG_HOME%\wire` when that variable holds a full path with its drive. Its files are protected by an access list for your account alone; on a FAT or exFAT volume they are not written.
+- Commands are read, and lines written, in UTF-8. In Windows PowerShell 5, set `$OutputEncoding = [Text.UTF8Encoding]::new($false)` before piping commands with accents.
+- `/put C:\Users\me\notes.txt` works as it is. Between quotes `\` is an escape character: write `/put "C:/Users/me/my notes.txt"`.
+- A file whose name on the server means something else on Windows (`NUL.txt`, `a:b.txt`) is saved under a close name (`_NUL.txt`, `a_b.txt`).
+- `Scripts/session-trial.py` tries a whole session against a server in WSL, `Scripts/screen-trial.py` the interface, in a pseudo console and in a classic window.
 
 **tmux and screen** — the interface works inside both. For 24-bit colours in tmux, the outer terminal and tmux must both announce them (`COLORTERM=truecolor` must reach wire); otherwise wire uses 256 colours when `TERM` says so.
 

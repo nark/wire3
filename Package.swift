@@ -2,6 +2,14 @@
 
 import PackageDescription
 
+// WireCore needs nothing but Swift, except on Windows: protecting a file takes more there than a mode,
+// and the library knows how.
+#if os(Windows)
+let fileProtection: [Target.Dependency] = [.product(name: "WiredSwift", package: "WiredSwift")]
+#else
+let fileProtection: [Target.Dependency] = []
+#endif
+
 let package = Package(
     name: "wire3",
     platforms: [.macOS("13.0")],
@@ -16,7 +24,7 @@ let package = Package(
         // text measurement, screen layout, configuration files, client state.
         .target(
             name: "WireCore",
-            dependencies: [],
+            dependencies: fileProtection,
             path: "Sources/WireCore"
         ),
         .executableTarget(
@@ -29,7 +37,7 @@ let package = Package(
         ),
         .testTarget(
             name: "WireCoreTests",
-            dependencies: ["WireCore"],
+            dependencies: ["WireCore"] + fileProtection,
             path: "Tests/WireCoreTests"
         )
     ]

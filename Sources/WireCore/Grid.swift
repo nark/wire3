@@ -1,5 +1,7 @@
 // A screen as a grid of character cells, filled by the layout and written out by the terminal.
 
+import Foundation
+
 /// How many colours the terminal can show, decided from the environment.
 public enum ColorDepth: Equatable {
     /// No colour and no attribute at all (`NO_COLOR` set, or a terminal that knows none).
@@ -25,6 +27,13 @@ public enum ColorDepth: Equatable {
             return .palette256
         }
         return .basic
+    }
+
+    /// The console of Windows has shown every colour since it understands escape sequences, and has
+    /// no `TERM`. One that comes from elsewhere (SSH, Git Bash) only counts when it says there are none.
+    public static func detectOnWindows(environment: [String: String]) -> ColorDepth {
+        if let noColor = environment["NO_COLOR"], !noColor.isEmpty { return .none }
+        return environment["TERM"]?.lowercased() == "dumb" ? .none : .trueColor
     }
 }
 
@@ -209,7 +218,13 @@ public struct Grid: Equatable {
     }
 
     /// A row with the escape sequences that draw its styles.
-    public func rendered(row: Int, depth: ColorDepth) -> String {
+    ///
+    /// Terminals do not agree on the width of some characters: the console of Windows counts each
+    /// part of an emoji made of several, of a flag, and gives an accent a column of its own. With
+    /// `placing`, accents are joined to their letter where a single character exists for both, and
+    /// the column is given again after each character that is not plain, so that what follows stays
+    /// in its place.
+    public func rendered(row: Int, depth: ColorDepth, placing: Bool = false) -> String {
         var result = ""
         var current = Style.plain
         var styled = false
@@ -221,7 +236,16 @@ public struct Grid: Equatable {
                 current = cell.style
                 styled = true
             }
-            result.append(cell.character)
+            guard placing else {
+                result.append(cell.character)
+                continue
+            }
+            let text = String(cell.character).precomposedStringWithCanonicalMapping
+            result += text
+            if let scalar = text.unicodeScalars.first, scalar.value >= 0x1100 || text.unicodeScalars.count > 1 {
+                let next = x + TextWidth.width(of: cell.character)
+                if next < width { result += "\u{1B}[\(next + 1)G" }
+            }
         }
         if styled, current != .plain { result += "\u{1B}[0m" }
         return result

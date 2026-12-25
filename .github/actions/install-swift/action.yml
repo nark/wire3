@@ -1,0 +1,32 @@
+name: Install Swift
+description: >
+  Installs Swift on a Windows machine of GitHub, after a look at its signature. The version is the one of
+  the variable SWIFT_VERSION.
+
+inputs:
+  platform:
+    description: Name of the platform in the addresses of swift.org (windows10 or windows10-arm64)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $release = "swift-$env:SWIFT_VERSION-RELEASE"
+        $url = "https://download.swift.org/swift-$env:SWIFT_VERSION-release/${{ inputs.platform }}/$release/$release-${{ inputs.platform }}.exe"
+        $installer = Join-Path $env:RUNNER_TEMP 'swift.exe'
+        Invoke-WebRequest -Uri $url -OutFile $installer
+        $signature = Get-AuthenticodeSignature $installer
+        if ($signature.Status -ne 'Valid') { throw "The installer is not signed: $($signature.Status)" }
+        Write-Host "Signed by $($signature.SignerCertificate.Subject)"
+        $process = Start-Process -FilePath $installer -ArgumentList '/quiet', '/norestart' -Wait -PassThru
+        if ($process.ExitCode -ne 0) { throw "The installer failed: $($process.ExitCode)" }
+        # The installer changes the environment of the next sessions, not of this one.
+        foreach ($scope in 'Machine', 'User') {
+          [Environment]::GetEnvironmentVariable('Path', $scope) -split ';' | Where-Object { $_ -match 'Swift' } |
+            Add-Content $env:GITHUB_PATH
+          $sdk = [Environment]::GetEnvironmentVariable('SDKROOT', $scope)
+          if ($sdk) { "SDKROOT=$sdk" | Add-Content $env:GITHUB_ENV }
+        }

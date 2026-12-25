@@ -1,0 +1,4 @@
+The package of wire for Windows holds files of the Visual C++ runtime (msvcp140.dll, vcruntime140.dll and the like), unchanged.
+They belong to Microsoft Corporation and are not open source. Microsoft lists them among the files that a program made
+with Visual Studio may carry, under the terms of the Microsoft Visual Studio licence:
+https://learn.microsoft.com/visualstudio/releases/2022/redistribution
