@@ -2,6 +2,11 @@
 
 All notable changes to wire are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+## [3.0-beta.28+55] - 2026-12-25
+
+### Documentation
+- The licence covers the present years ([`9ff48f0`](https://github.com/nark/wire3/commit/9ff48f0a0eba23064a5eda8308f6b9cbe831157c))
+
 ## [3.0-beta.27+54] - 2026-12-24
 
 ### Bug Fixes
