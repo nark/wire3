@@ -87,6 +87,22 @@ final class EngineTests: XCTestCase {
         XCTAssertFalse(harness.engine.titleText.contains("\u{1B}"))
     }
 
+    func testTheNameOfAFileCannotDriveTheTerminal() {
+        let harness = Harness()
+        harness.connect()
+        let name = "a\u{1B}[2J\u{07}.txt"
+        harness.engine.receive(.transfer(TransferProgress(id: 1, direction: .download, name: name, state: .failed("no \u{1B}c"), destination: "/tmp/" + name)))
+        harness.engine.receive(.transfer(TransferProgress(id: 2, direction: .download, name: name, state: .finished, destination: "/tmp/" + name)))
+        harness.engine.receive(.fileList(FileEntry(path: "/x\u{1B}[31m", kind: .directory)))
+        harness.engine.receive(.fileListDone(path: "/\u{1B}]0;t\u{07}", available: 0))
+        harness.type("/get 1")
+        harness.type("/files")
+        XCTAssertFalse(harness.printed.isEmpty)
+        for text in harness.printed + [harness.engine.titleText] {
+            XCTAssertFalse(text.contains("\u{1B}") || text.contains("\u{07}"), text.debugDescription)
+        }
+    }
+
     func testMultiLineMessageBecomesSeveralLines() {
         let harness = Harness()
         harness.connect()

@@ -140,6 +140,9 @@ public final class Engine {
 
     func emit(_ line: Line, to target: Buffer) {
         var line = line
+        // Every line goes through here, whoever its words come from: none of them drives the terminal.
+        line.text = clean(line.text)
+        line.nick = line.nick.map(clean)
         if line.time == nil, line.kind != .text, line.kind != .heading { line.time = clock() }
         target.append(line)
         if target !== current, line.kind == .say || line.kind == .action { target.unread += 1 }
@@ -309,7 +312,7 @@ public final class Engine {
         case .boards:
             return "\(name) | boards"
         case .files:
-            return "\(name) | files: \(directory)"
+            return "\(name) | files: \(clean(directory))"
         }
     }
 
