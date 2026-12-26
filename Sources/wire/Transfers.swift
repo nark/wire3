@@ -250,12 +250,15 @@ final class TransferManager {
 
         handle.seek(toFileOffset: offset)
         var meter = SpeedMeter()
+        // Small blocks when the link, or the limit of the server, is slow: the progress stays even.
+        var sizer = TransferBlockSizer()
         var lastReport = Date()
         while remaining > 0 {
-            let wanted = Int(min(remaining, 64 * 1024))
+            let wanted = Int(min(remaining, UInt64(sizer.size)))
             let chunk = handle.readData(ofLength: wanted)
             if chunk.isEmpty { throw Failure(reason: "\(source) became shorter while it was sent") }
             try connection.socket.writeOOB(data: chunk, timeout: TransferManager.ioTimeout)
+            sizer.sent(chunk.count)
             remaining -= UInt64(chunk.count)
             progress.done += UInt64(chunk.count)
             meter.add(chunk.count)
@@ -282,9 +285,8 @@ final class TransferManager {
     private func waitForMessage(named name: String, on connection: Connection, progress: inout TransferProgress,
                                 isPatient: Bool = false) throws -> P7Message {
         let spec = session.protocolSpec
-        let deadline = Date().addingTimeInterval(3600)
         var silentReads = 0
-        while Date() < deadline {
+        while true {
             let message: P7Message
             do {
                 message = try connection.readMessage()
@@ -323,21 +325,30 @@ final class TransferManager {
                 continue
             }
         }
-        throw Failure(reason: "still queued after an hour, given up")
     }
 }
 
-/// Average speed since the start of a transfer.
+/// Speed over the last seconds: it follows a slower link, or a limit changed on the server.
 struct SpeedMeter {
-    private let start = Date()
-    private var bytes = 0
+    private static let window: TimeInterval = 5
+    private var since = Date()
+    private var samples: [(date: Date, bytes: Int)] = []
 
     mutating func add(_ count: Int) {
-        bytes += count
+        let now = Date()
+        if let last = samples.last, now.timeIntervalSince(last.date) < 0.1 {
+            samples[samples.count - 1].bytes += count
+        } else {
+            samples.append((now, count))
+        }
+        while let first = samples.first, now.timeIntervalSince(first.date) > SpeedMeter.window {
+            since = first.date
+            samples.removeFirst()
+        }
     }
 
     var speed: Double {
-        let elapsed = Date().timeIntervalSince(start)
-        return elapsed > 0.05 ? Double(bytes) / elapsed : 0
+        let elapsed = Date().timeIntervalSince(since)
+        return elapsed > 0.05 ? Double(samples.reduce(0) { $0 + $1.bytes }) / elapsed : 0
     }
 }

@@ -368,8 +368,8 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(harness.requests, [.listDirectory("/")])
         harness.engine.receive(.fileList(FileEntry(path: "/Uploads", kind: .uploads, itemCount: 0)))
         harness.engine.receive(.fileList(FileEntry(path: "/Docs", kind: .directory, itemCount: 2)))
-        harness.engine.receive(.fileList(FileEntry(path: "/notes.txt", kind: .file, size: 1536)))
-        harness.engine.receive(.fileListDone(path: "/", available: 50 * 1024 * 1024 * 1024))
+        harness.engine.receive(.fileList(FileEntry(path: "/notes.txt", kind: .file, size: 1500)))
+        harness.engine.receive(.fileListDone(path: "/", available: 50_000_000_000))
         XCTAssertTrue(harness.printed.contains("[files] == Files: /"))
         XCTAssertTrue(harness.printed.contains("[files]    1  dir        2 items  Docs/"))
         XCTAssertTrue(harness.printed.contains("[files]    2  file        1.5 KB  notes.txt"))
@@ -396,7 +396,7 @@ final class EngineTests: XCTestCase {
         harness.connect()
         harness.type("/files")
         harness.engine.receive(.fileList(FileEntry(path: "/Docs", kind: .directory, itemCount: 2)))
-        harness.engine.receive(.fileList(FileEntry(path: "/notes.txt", kind: .file, size: 1536)))
+        harness.engine.receive(.fileList(FileEntry(path: "/notes.txt", kind: .file, size: 1500)))
         harness.engine.receive(.fileListDone(path: "/", available: 0))
         harness.requests.removeAll()
 
@@ -406,8 +406,8 @@ final class EngineTests: XCTestCase {
         harness.type("/put ~/a.txt")
         harness.type("/put ~/a.txt Docs")
         XCTAssertEqual(harness.requests, [
-            .download(remote: "/notes.txt", local: nil, size: 1536),
-            .download(remote: "/notes.txt", local: "/tmp/n.txt", size: 1536),
+            .download(remote: "/notes.txt", local: nil, size: 1500),
+            .download(remote: "/notes.txt", local: "/tmp/n.txt", size: 1500),
             .download(remote: "/Other/x.bin", local: nil, size: nil),
             .upload(local: "~/a.txt", remoteDirectory: "/"),
             .upload(local: "~/a.txt", remoteDirectory: "/Docs")
@@ -446,18 +446,18 @@ final class EngineTests: XCTestCase {
         harness.engine.receive(.transfer(progress))
         XCTAssertNil(harness.engine.activeTransfer)
         XCTAssertTrue(harness.printed.contains("[files] -- get big.bin: resuming at 250 B"))
-        XCTAssertTrue(harness.printed.contains("[files] -- get big.bin: done, 1000 B, resumed at 250 B -> /tmp/big.bin"))
+        XCTAssertTrue(harness.printed.contains("[files] -- get big.bin: done, 1 KB, resumed at 250 B -> /tmp/big.bin"))
         // The end of a transfer is also said where the user is.
-        XCTAssertEqual(harness.lastPrinted, "[#Public Chat] -- get big.bin: done, 1000 B, resumed at 250 B -> /tmp/big.bin")
+        XCTAssertEqual(harness.lastPrinted, "[#Public Chat] -- get big.bin: done, 1 KB, resumed at 250 B -> /tmp/big.bin")
     }
 
     func testBatchModePrintsEveryProgressReport() {
         let harness = Harness()
         harness.connect()
         harness.engine.progressLines = true
-        var progress = TransferProgress(id: 1, direction: .upload, name: "a.bin", done: 0, total: 2048, state: .running)
+        var progress = TransferProgress(id: 1, direction: .upload, name: "a.bin", done: 0, total: 2000, state: .running)
         harness.engine.receive(.transfer(progress))
-        progress.done = 1024
+        progress.done = 1000
         progress.speed = 512
         harness.engine.receive(.transfer(progress))
         XCTAssertEqual(harness.lastPrinted, "[files] -- put a.bin: [########........]  50% 1 KB of 2 KB, 512 B/s")

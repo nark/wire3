@@ -114,12 +114,12 @@ final class TextWrapTests: XCTestCase {
 final class FormatTests: XCTestCase {
     func testBytes() {
         XCTAssertEqual(Format.bytes(0), "0 B")
-        XCTAssertEqual(Format.bytes(1023), "1023 B")
-        XCTAssertEqual(Format.bytes(1024), "1 KB")
-        XCTAssertEqual(Format.bytes(1536), "1.5 KB")
-        XCTAssertEqual(Format.bytes(31_457_280), "30 MB")
-        XCTAssertEqual(Format.bytes(10_000_000), "9.5 MB")
-        XCTAssertEqual(Format.bytes(5 * 1024 * 1024 * 1024), "5 GB")
+        XCTAssertEqual(Format.bytes(999), "999 B")
+        XCTAssertEqual(Format.bytes(1000), "1 KB")
+        XCTAssertEqual(Format.bytes(1500), "1.5 KB")
+        XCTAssertEqual(Format.bytes(30_000_000), "30 MB")
+        XCTAssertEqual(Format.bytes(9_500_000), "9.5 MB")
+        XCTAssertEqual(Format.bytes(5_000_000_000), "5 GB")
     }
 
     func testProgressBar() {

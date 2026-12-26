@@ -1,13 +1,14 @@
 // Small formatting helpers shared by the views.
 
 public enum Format {
-    /// A byte count in the largest unit that keeps it readable (`1.5 MB`).
+    /// A byte count in the largest unit that keeps it readable (`1.5 MB`). A KB is 1000 bytes, as in the
+    /// limits of a server and in the other clients.
     public static func bytes(_ count: UInt64) -> String {
         let units = ["B", "KB", "MB", "GB", "TB", "PB"]
         var value = Double(count)
         var unit = 0
-        while value >= 1024, unit < units.count - 1 {
-            value /= 1024
+        while value >= 1000, unit < units.count - 1 {
+            value /= 1000
             unit += 1
         }
         if unit == 0 { return "\(count) B" }
