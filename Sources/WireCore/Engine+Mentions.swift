@@ -76,14 +76,17 @@ extension Engine {
         onMention?(target, nick, clean(text))
     }
 
-    /// Something of somebody else on the boards. Returns true when it names the user.
-    func tellOfPost(in thread: String, board: String, subject: String, by nick: String, text: String,
+    /// Something of somebody else on the boards. Returns true, and remembers it, when it names the user.
+    func markPost(in thread: String, board: String, by nick: String, text: String,
                     summary: ThreadSummary? = nil, isOnScreen: Bool = false) -> Bool {
         guard postNamesUser(text, by: nick) else { return false }
         // On screen the thread is read again, and its new post is then a line that names the user.
         if isOnScreen { newMentionsInThread += 1 } else { remember(newMentionID(), at: .thread(id: thread, board: board, summary: summary)) }
-        onMention?(buffer(.boards), clean(nick), clean("\(subject) | \(text)"))
         return true
+    }
+
+    func announcePost(subject: String, by nick: String, text: String) {
+        onMention?(buffer(.boards), clean(nick), clean("\(subject) | \(text)"))
     }
 
     /// The mentions that were on screen are seen. Returns true when one of them was still counted.

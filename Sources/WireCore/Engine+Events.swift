@@ -280,16 +280,19 @@ extension Engine {
         case .threadAdded(let thread, let text, let isOwn):
             let thread = cleaned(thread)
             // Servers before beta 29 do not say the text: the subject may still name somebody.
-            let named = !isOwn && tellOfPost(in: thread.id, board: thread.board, subject: thread.subject, by: thread.nick,
-                                             text: thread.subject + "\n" + text, summary: thread)
+            let named = !isOwn && markPost(in: thread.id, board: thread.board, by: thread.nick,
+                                           text: thread.subject + "\n" + text, summary: thread)
             emit(Line(.info, "New thread in \(thread.board): \"\(thread.subject)\" by \(thread.nick).", names: named), to: buffer(.boards))
+            if named { announcePost(subject: thread.subject, by: thread.nick, text: text) }
         case .threadChanged(let id, let board, let subject, _, let nick, let text, let isOwn):
             let isOpen = currentThread?.id == id && boardsPage == .thread(id)
             var named = false
             if let nick, !isOwn {
-                named = tellOfPost(in: id, board: board, subject: subject, by: nick, text: text,
-                                   isOnScreen: isOpen && current.kind == .boards)
+                named = markPost(in: id, board: board, by: nick, text: text,
+                                 isOnScreen: isOpen && current.kind == .boards)
             }
+            // After the line of the reply, as in the rooms.
+            defer { if named { announcePost(subject: subject, by: nick ?? "", text: text) } }
             if isOpen, let thread = currentThread {
                 if awaitingOwnReply {
                     awaitingOwnReply = false

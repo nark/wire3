@@ -2,7 +2,8 @@
 
 An interactive terminal client for the **Wired 3** protocol, written in portable Swift for Linux, the BSDs, macOS and Windows. It gives the chats, private messages, boards and files of a Wired server in a full-screen text interface, and has a batch mode for scripts.
 
-- Public chats, private messages, boards, file browsing, downloads and uploads with resume
+- Public chats, private messages, boards, file browsing and search, downloads and uploads with resume
+- Messages that name you stand out, and nicknames are completed after `@`
 - Full-screen interface drawn with plain ANSI sequences: no curses, no third-party interface library
 - Works in a plain 80x24 terminal, over SSH, in tmux or screen; follows window resizes
 - Server identity checked at every connection (trust on first use), post-quantum key exchange when the server offers it
@@ -22,6 +23,7 @@ wire is part of the Wired 3 suite, with [WiredSwift](https://github.com/nark/Wir
 4. [CLI Usage](#cli-usage)
 5. [The Interface](#the-interface)
    - [Keys](#keys)
+   - [Mentions](#mentions)
    - [Commands](#commands)
    - [Boards](#boards)
    - [Files and Transfers](#files-and-transfers)
@@ -131,6 +133,8 @@ Options:
   --linger <seconds>  batch mode: time to keep listening after the last
                       command (default: 1)
   --spec <file>       protocol description to use instead of the bundled wired.xml
+  --bell              ring the bell of the terminal when a message names you
+                      (also: "bell": true in config.json)
   --no-color          no colour and no text attribute (also: NO_COLOR set)
   --debug             print the name of every message received on standard error
   --help, -h          show this help
@@ -168,7 +172,7 @@ A password can be written in the address (`wire alice:secret@host`), but it then
 21:04 -- Topic: Welcome to the workshop (set by Ada)            | Bip
 21:04 <Ada> hello                                               | Grace
 21:05 * Grace waves                                             | you
-21:05 <Grace> the new build is in /Uploads                      |
+21:05 @ <Grace> you, the new build is in /Uploads               |
                                                                 |
 -- 1:server [2:#Public Chat] 3:@Bip(1) 4:boards 5:files  1 private unread | you --
 > hello everyone
@@ -177,10 +181,10 @@ A password can be written in the address (`wire alice:secret@host`), but it then
 - **Title line** — server name, the view shown, and the topic of a chat.
 - **Conversation** — what was said, wrapped to the width; older lines scroll back.
 - **User list** — on the right in a chat view; hidden when the terminal is narrower than 60 columns.
-- **Status line** — the views with their unread counts (the one shown is between brackets), the transfer in progress, and your nickname or the state of the connection (`connecting...`, `DISCONNECTED, retry 3 in 8 s`).
+- **Status line** — the views with their unread counts (the one shown is between brackets), how many messages that name you are still to be seen, the transfer in progress, and your nickname or the state of the connection (`connecting...`, `DISCONNECTED, retry 3 in 8 s`).
 - **Input line** — what you type. A line starting with `/` is a command; anything else is said in the view shown.
 
-There is one view for the server messages, one per chat joined, one per person you exchange private messages with, one for the boards and one for the files.
+There is one view for the server messages, one per chat joined, one per person you exchange private messages with, one for the boards and one for the files. The boards and the files are listed when you first go to their view.
 
 ### Keys
 
@@ -193,7 +197,8 @@ There is one view for the server messages, one per chat joined, one per person y
 | `Ctrl-U`, `Ctrl-K` | Erase to the start, to the end of the line |
 | `Ctrl-W`, `Alt-Backspace` | Erase the word before the cursor |
 | `Up`, `Down` | Previous and next line of the history |
-| `Tab` | Complete a command, a nickname or a file name |
+| `Tab` | Complete a command, a nickname or a file name; again, the next nickname |
+| `Ctrl-G` | Go to the next message that names you |
 | `PgUp`, `PgDn` | Scroll the conversation |
 | `Ctrl-N`, `Ctrl-P` | Next and previous view |
 | `Alt-1` … `Alt-9` | Go to a view by its number |
@@ -202,7 +207,18 @@ There is one view for the server messages, one per chat joined, one per person y
 
 Pasted text is entered as one line; its line breaks become spaces.
 
-`Tab` completes what is before the cursor. At the start of a line, `/jo` becomes `/join ` and `/book` becomes `/bookmark` (what `/bookmark` and `/bookmarks` share); a short form is replaced by the full name (`/ls` becomes `/files `). After `/msg`, `/query` and `/whois` it completes a nickname, between quotes when the nickname has spaces. After `/files`, `/cd`, `/info` and `/get` it completes a name of the folder shown in the files view, without asking the server. Anywhere else it completes a nickname of the room shown, followed by `: ` at the start of a line.
+`Tab` completes what is before the cursor. At the start of a line, `/jo` becomes `/join ` and `/book` becomes `/bookmark` (what `/bookmark` and `/bookmarks` share); a short form is replaced by the full name (`/ls` becomes `/files `). After `/msg`, `/query` and `/whois` it completes a nickname, between quotes when the nickname has spaces. After `/files`, `/cd`, `/info` and `/get` it completes a name of the folder shown in the files view, without asking the server. After `/cancel` it completes the name of a transfer.
+
+Anywhere else it completes a nickname, after `@` and a few letters, or without it: `hello @an` becomes `hello @Ana `, and `an` at the start of a line becomes `Ana: `. The nicknames are those of the room shown, in the order people came; on the boards, those who write in the thread come first. When several fit, `Tab` writes what they share, then each of them in turn, and the status line lists them.
+
+### Mentions
+
+A message that holds your nickname, with or without `@`, has an `@` in front of it and is in bold. The rule is that of the other Wired clients: whole words only, whatever the case and the accents, never in a web or mail address.
+
+- Until the message has been on your screen, its view carries `@` and a count in the status line: `2:#Public Chat(5,@1)` is five unread messages, one of which names you.
+- `Ctrl-G`, or `/mention`, goes to the next one, the oldest first.
+- On the boards, new threads and replies that name you count too. The board and the thread are marked with `@` in their lists, and `Ctrl-G` opens the thread at the post. What a reply quotes with `>` does not count.
+- `--bell`, or `"bell": true` in `config.json`, rings the bell of the terminal when a message names you, once in two seconds at most. It is off otherwise.
 
 ### Commands
 
@@ -230,10 +246,13 @@ Pasted text is entered as one line; its line breaks become spaces.
 | `/postfile <board or number> \| <subject> \| <local path>` | Start a thread with the content of a text file, for a text of several lines |
 | `/files [path or number]` | List a folder |
 | `/cd <path, number or ..>` | Change folder |
+| `/search [folder] <words>` | Search files by name, on the whole server or under a folder |
 | `/info [path or number]` | Information about a file; without argument, about the server |
 | `/get <path or number> [local path]` | Download a file |
 | `/put <local path> [remote folder]` | Upload a file |
 | `/transfers` | The transfers of the session |
+| `/cancel [number, file name or all]` | Stop a transfer, running or waiting |
+| `/mention` | Go to the next message that names you |
 | `/win <number or name>`, `/next`, `/prev` | Change view |
 | `/close` | Close the view shown |
 | `/clear` | Empty the view shown |
@@ -261,7 +280,12 @@ starts a thread.
 - A download never replaces an existing file: give another local path as second argument.
 - An upload that was interrupted resumes where the server says it stopped.
 - The progress and the speed are shown in the status line.
+- `/cancel` stops a transfer, whether it runs or waits in the queue of the server, which gives the place to the next one. What was received or sent is kept: the same `/get` or `/put` resumes it. With several transfers, `/cancel` alone lists them with their numbers; give a number, a file name, or `all`.
 - One file at a time; folders are not transferred in this version.
+
+`/search annual report` looks for files and folders on the whole server. A folder before the words limits the search to what is under it, at any depth: `/search . report` in the folder shown, `/search ./Old report` or `/search /Docs report` in another one; quote a folder that has spaces. The results have numbers, to open or to `/get`, and `/files` goes back to the folder that was shown.
+
+A server gives 1000 results at most, and wire says so when it is reached. A server older than 3.0 beta 29 searches everywhere: wire leaves out what is not in the folder, and warns you when some of it may be missing.
 
 ---
 
@@ -271,7 +295,7 @@ wire keeps two files in its configuration folder, both readable by their owner o
 
 | File | Content |
 |------|---------|
-| `config.json` | The bookmarks |
+| `config.json` | The bookmarks, and a few choices made by hand: `nick`, `status`, `downloads`, `bell` |
 | `known_servers.json` | The identity of each server already visited |
 
 The folder is `$XDG_CONFIG_HOME/wire` when `XDG_CONFIG_HOME` is set to an absolute path, and `~/.config/wire` otherwise — on Linux, on the BSDs, **on macOS and on Windows** (`%USERPROFILE%\.config\wire`): wire does not use `~/Library`, the keychain or the user defaults, so that the same files can be copied from one machine to another.
@@ -332,6 +356,7 @@ Every line starts with the view it belongs to, between brackets: `[server]`, `[#
 |--------|---------|
 | `<nick> text` | Something said |
 | `* nick text` | An action |
+| `@@ <nick> text` | Something names you: said again on one line, after the line itself |
 | `-- text` | Information |
 | `!! text` | An error |
 | `== text` | A heading |
@@ -339,6 +364,8 @@ Every line starts with the view it belongs to, between brackets: `[server]`, `[#
 Things to know:
 
 - Commands start once the login is complete and the first chat is joined. If that does not happen within 60 seconds, wire exits with status 2.
+- A message that names you gives its usual line, unchanged, then one that begins with `@@`, with its whole text: `[#Public Chat] @@ <Ada> guest, are you there?`. On the boards: `[boards] @@ <Ada> subject | text`. These lines are there since 3.0 beta 29: a script that has no use for them ignores what begins with `@@`.
+- The boards and the files are listed when asked for only: `/win boards` prints nothing by itself.
 - The password comes from the address, from the bookmark or from the `WIRE_PASSWORD` environment variable; nothing is asked.
 - A line without `/` is said in the view shown, as in the interface: use `/win`, `/join` or `/query` to choose it.
 - `/sleep <seconds>` pauses the reading of commands; `/wait` waits for the transfers in progress.

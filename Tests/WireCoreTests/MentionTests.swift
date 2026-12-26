@@ -148,8 +148,8 @@ final class MentionTests: XCTestCase {
     func testANewThreadThatNamesTheUserIsMarkedAndOpened() {
         let harness = connected()
         harness.engine.receive(.threadAdded(Harness.thread, text: "me, what do you think?"))
-        XCTAssertEqual(harness.printed, ["[boards] @@ <Ada> Plans | Plans me, what do you think?",
-                                         "[boards] -- New thread in News: \"Plans\" by Ada."])
+        XCTAssertEqual(harness.printed, ["[boards] -- New thread in News: \"Plans\" by Ada.",
+                                         "[boards] @@ <Ada> Plans | me, what do you think?"])
         XCTAssertTrue(harness.engine.tabsText.contains("boards(@1)"), harness.engine.tabsText)
         harness.type("/mention")
         XCTAssertEqual(harness.requests, [.getThread(id: "T1")])
