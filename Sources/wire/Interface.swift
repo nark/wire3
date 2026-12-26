@@ -112,7 +112,8 @@ final class Interface {
         case .alt(let character) where character.isNumber && !pasting:
             if let number = Int(String(character)), number >= 1 { engine.show(index: number - 1) }
         case .ctrl("g"):
-            engine.showNextMention()
+            // Nothing to say when there is none: the status line already tells it.
+            if engine.unseenMentionCount > 0 { engine.showNextMention() }
         case .tab:
             if var again = tab, again.isStill(in: editor) {
                 again.next()

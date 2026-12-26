@@ -372,9 +372,7 @@ extension Engine {
         entries = pendingEntries.sorted { $0.path.lowercased() < $1.path.lowercased() }
         pendingEntries = []
         var lines = [Line(.heading, "Search: " + search.text)]
-        if entries.isEmpty { lines.append(Line(.text, "  (nothing found)")) }
-        for (index, entry) in entries.enumerated() { lines.append(fileLine(index + 1, entry, name: entry.path)) }
-        lines.append(Line(.text, ""))
+        // Before the results: at the end of a thousand lines, nobody would read it.
         switch limit {
         case .reached:
             lines.append(Line(.error, "Incomplete: the server gives 1000 results at most. Say more, or search in a folder."))
@@ -383,6 +381,9 @@ extension Engine {
         case nil:
             break
         }
+        if entries.isEmpty { lines.append(Line(.text, "  (nothing found)")) }
+        for (index, entry) in entries.enumerated() { lines.append(fileLine(index + 1, entry, name: entry.path)) }
+        lines.append(Line(.text, ""))
         let count = entries.count == 1 ? "1 result. " : entries.isEmpty ? "" : "\(entries.count) results. "
         lines.append(Line(.text, count + (entries.isEmpty ? "" : "Type a number to open; /get <number> downloads; ") + "/files goes back to \(clean(directory))."))
         page(buffer(.files), lines)
