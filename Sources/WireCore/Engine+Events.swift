@@ -195,26 +195,17 @@ extension Engine {
             rooms[chat]?.topicBy = clean(nick)
             if topic.isEmpty { return true }
             info(changed ? "\(clean(nick)) changed the topic to: \(topic)" : "Topic: \(topic) (set by \(clean(nick)))", to: buffer(.chat(chat)))
-        case .say(let chat, let userID, let text):
+        case .say(let chat, let userID, let text, let files):
             guard rooms[chat] != nil else { return true }
-            let user = self.user(id: userID)
-            for line in textLines(text, kind: .say) {
-                var line = line
-                line.nick = user?.nick ?? "user \(userID)"
-                line.tint = user?.tint ?? .plain
-                line.own = userID == ownID
-                emit(line, to: buffer(.chat(chat)))
-            }
-        case .action(let chat, let userID, let text):
+            say(textLines(Attachment.joining(files, to: text), kind: .say), in: chat, by: userID, text: text)
+        case .action(let chat, let userID, let text, let files):
             guard rooms[chat] != nil else { return true }
-            let user = self.user(id: userID)
-            emit(Line(.action, clean(text), nick: user?.nick ?? "user \(userID)", tint: user?.tint ?? .plain, own: userID == ownID),
-                 to: buffer(.chat(chat)))
-        case .privateMessage(let userID, let text):
+            say([Line(.action, Attachment.joining(files, to: text))], in: chat, by: userID, text: text)
+        case .privateMessage(let userID, let text, let files):
             let user = self.user(id: userID)
             let name = user?.nick ?? "user \(userID)"
             let target = buffer(.conversation(name))
-            for line in textLines(text, kind: .say) {
+            for line in textLines(Attachment.joining(files, to: text), kind: .say) {
                 var line = line
                 line.nick = name
                 line.tint = user?.tint ?? .plain
@@ -243,7 +234,8 @@ extension Engine {
             if boards.isEmpty { lines.append(Line(.text, "  (no board)")) }
             for (index, board) in boards.enumerated() {
                 let rights = board.writable ? "" : (board.readable ? "  (read only)" : "  (no access)")
-                lines.append(Line(.text, TextWidth.padLeft("\(index + 1)", to: 4) + "  " + board.name + rights))
+                lines.append(Line(.text, TextWidth.padLeft("\(index + 1)", to: 4) + "  " + board.name + rights,
+                                  names: hasUnseenMention(inBoard: board.name)))
             }
             lines.append(Line(.text, ""))
             lines.append(Line(.text, "Type a number to list the threads of a board."))
@@ -255,59 +247,113 @@ extension Engine {
             pendingThreads = []
             let board = requestedBoard ?? threads.first?.board ?? ""
             boardsPage = .threads(board)
+            if let wanted = threadToOpen {
+                threadToOpen = nil
+                if let thread = threads.first(where: { $0.id == wanted }) {
+                    openThread(thread)
+                    return true
+                }
+                fail("The thread that names you is not on this board any more.")
+            }
             var lines = [Line(.heading, "Board: \(board)")]
             if threads.isEmpty { lines.append(Line(.text, "  (no thread)")) }
             for (index, thread) in threads.enumerated() {
                 let replies = thread.replies == 1 ? "1 reply" : "\(thread.replies) replies"
-                lines.append(Line(.text, TextWidth.padLeft("\(index + 1)", to: 4) + "  " + thread.subject))
+                lines.append(Line(.text, TextWidth.padLeft("\(index + 1)", to: 4) + "  " + thread.subject,
+                                  names: mentions.contains { $0.isThread(thread.id) }))
                 lines.append(Line(.text, "      by \(thread.nick), \(dateText(thread.date)), \(replies)"))
             }
             lines.append(Line(.text, ""))
             lines.append(Line(.text, "Type a number to read a thread; /post \(board) | subject | text starts one; /boards goes back."))
             page(buffer(.boards), lines)
-        case .thread(let id, let text):
+        case .thread(let id, let text, let files):
             guard currentThread?.id == id else { return true }
             pendingThreadText = text
+            pendingThreadFiles = files
             pendingPosts = []
         case .post(let thread, let post):
             guard currentThread?.id == thread else { return true }
             pendingPosts.append(post)
         case .postListDone(let id):
             guard let thread = currentThread, thread.id == id else { return true }
-            boardsPage = .thread(id)
-            var lines = [Line(.heading, thread.subject)]
-            lines.append(Line(.text, "Board: \(thread.board)"))
-            lines.append(Line(.text, ""))
-            lines.append(Line(.heading, "\(thread.nick), \(dateText(thread.date))"))
-            lines.append(contentsOf: textLines(pendingThreadText ?? "", indent: "  "))
-            for post in pendingPosts {
-                lines.append(Line(.text, ""))
-                lines.append(Line(.heading, "\(clean(post.nick)), \(dateText(post.date))"))
-                lines.append(contentsOf: textLines(post.text, indent: "  "))
-            }
-            lines.append(Line(.text, ""))
-            lines.append(Line(.text, "/reply <text> answers; /threads goes back to the list."))
-            pendingThreadText = nil
-            pendingPosts = []
-            page(buffer(.boards), lines)
-        case .threadAdded(let thread):
+            showThread(thread)
+        case .threadAdded(let thread, let text, let isOwn):
             let thread = cleaned(thread)
-            info("New thread in \(thread.board): \"\(thread.subject)\" by \(thread.nick).", to: buffer(.boards))
-        case .threadChanged(let id, let board, let subject, _, let nick):
-            if let current = currentThread, current.id == id, boardsPage == .thread(id) {
+            // Servers before beta 29 do not say the text: the subject may still name somebody.
+            let named = !isOwn && tellOfPost(in: thread.id, board: thread.board, subject: thread.subject, by: thread.nick,
+                                             text: thread.subject + "\n" + text, summary: thread)
+            emit(Line(.info, "New thread in \(thread.board): \"\(thread.subject)\" by \(thread.nick).", names: named), to: buffer(.boards))
+        case .threadChanged(let id, let board, let subject, _, let nick, let text, let isOwn):
+            let isOpen = currentThread?.id == id && boardsPage == .thread(id)
+            var named = false
+            if let nick, !isOwn {
+                named = tellOfPost(in: id, board: board, subject: subject, by: nick, text: text,
+                                   isOnScreen: isOpen && current.kind == .boards)
+            }
+            if isOpen, let thread = currentThread {
                 if awaitingOwnReply {
                     awaitingOwnReply = false
                 } else {
-                    openThread(current)
+                    openThread(thread)
+                    isReadingAgain = true
                 }
                 return true
             }
             guard let nick else { return true }
-            info("New reply in \(clean(board)): \"\(clean(subject))\" by \(clean(nick)).", to: buffer(.boards))
+            emit(Line(.info, "New reply in \(clean(board)): \"\(clean(subject))\" by \(clean(nick)).", names: named), to: buffer(.boards))
         default:
             return false
         }
         return true
+    }
+
+    /// The page of a thread, once the server has given all of it.
+    func showThread(_ thread: ThreadSummary) {
+        let target = buffer(.boards)
+        let isAgain = isReadingAgain && boardsPage == .thread(thread.id)
+        isReadingAgain = false
+        boardsPage = .thread(thread.id)
+        var named: [Int] = []
+        func heading(_ nick: String, _ date: Date?, _ text: String) -> Line {
+            let nick = clean(nick)
+            var line = Line(.heading, "\(nick), \(dateText(date))", names: postNamesUser(text, by: nick))
+            if line.names {
+                line.mention = newMentionID()
+                named.append(lastMentionID)
+            }
+            return line
+        }
+
+        var lines = [Line(.heading, thread.subject)]
+        lines.append(Line(.text, "Board: \(thread.board)"))
+        lines.append(Line(.text, ""))
+        lines.append(heading(thread.nick, thread.date, thread.subject + "\n" + (pendingThreadText ?? "")))
+        lines.append(contentsOf: textLines(Attachment.joining(pendingThreadFiles, to: pendingThreadText ?? ""), indent: "  "))
+        for post in pendingPosts {
+            lines.append(Line(.text, ""))
+            lines.append(heading(post.nick, post.date, post.text))
+            lines.append(contentsOf: textLines(Attachment.joining(post.files, to: post.text), indent: "  "))
+        }
+        lines.append(Line(.text, ""))
+        lines.append(Line(.text, "/reply <text> answers; /threads goes back to the list."))
+        threadWriters = [thread.nick] + pendingPosts.map { clean($0.nick) }
+        pendingThreadText = nil
+        pendingThreadFiles = []
+        pendingPosts = []
+
+        // Read again for a new reply, the page stays where it was; what named the user out of sight still does.
+        let (scroll, unseen) = isAgain ? (target.scroll, unseenLines(in: target) + newMentionsInThread) : (0, 0)
+        newMentionsInThread = 0
+        page(target, lines)
+        target.scroll = scroll
+        for id in named.suffix(unseen) { remember(id, at: .line(target)) }
+        if let wanted = threadToReveal, wanted.id == thread.id { target.reveal = named.suffix(wanted.count).first }
+        threadToReveal = nil
+        if current === target { mentions.removeAll { $0.isThread(thread.id) } }
+    }
+
+    private func unseenLines(in target: Buffer) -> Int {
+        mentions.filter { $0.isLine(of: target) }.count
     }
 
     /// Part of `receive`: returns false when the event is not one of its own.

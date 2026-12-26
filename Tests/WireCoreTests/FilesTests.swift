@@ -53,7 +53,7 @@ final class ConfigTests: XCTestCase {
 
     func testSaveAndLoad() throws {
         let file = directory.appendingPathComponent("sub/config.json")
-        var config = WireConfig(nick: "Ana", status: "here", downloads: "/tmp/dl")
+        var config = WireConfig(nick: "Ana", status: "here", downloads: "/tmp/dl", bell: true)
         config.setBookmark(Bookmark(name: "workshop", host: "example.org", port: 4000, login: "ana", nick: "Ana"))
         try ConfigStore.save(config, to: file)
         XCTAssertEqual(try ConfigStore.load(from: file), config)

@@ -7,6 +7,10 @@ final class Interface {
     private let client: Client
     private let depth: ColorDepth
     private var editor = LineEditor()
+    /// The last completion of a nickname: Tab again gives the next one.
+    private var tab: TabResult?
+    private let ringsBell: Bool
+    private var lastBell = Date.distantPast
     private var parser = KeyParser()
     private var parserGeneration = 0
     private var previousRows: [String] = []
@@ -18,7 +22,8 @@ final class Interface {
     private var keyboard: KeyboardReader?
     private var leaving = false
 
-    init(client: Client, depth: ColorDepth) {
+    init(client: Client, depth: ColorDepth, ringsBell: Bool) {
+        self.ringsBell = ringsBell
         self.client = client
         self.depth = depth
     }
@@ -28,6 +33,7 @@ final class Interface {
 
         client.engine.loadsPages = true
         client.engine.onChange = { [weak self] in self?.scheduleRedraw() }
+        if ringsBell { client.engine.onMention = { [weak self] _, _, _ in self?.ring() } }
         client.onQuit = { [weak self] in self?.leave(code: 0) }
         client.session.onGiveUp = { [weak self] in self?.connectionGivenUp() }
 
@@ -105,17 +111,17 @@ final class Interface {
             engine.showPrevious()
         case .alt(let character) where character.isNumber && !pasting:
             if let number = Int(String(character)), number >= 1 { engine.show(index: number - 1) }
+        case .ctrl("g"):
+            engine.showNextMention()
         case .tab:
-            if let completed = Completion.complete(line: String(editor.characters[..<editor.cursor]),
-                                                   nicks: { engine.nickCompletions(for: $0) },
-                                                   paths: { engine.fileCompletions(for: $0) }) {
-                let rest = String(editor.characters[editor.cursor...])
-                editor.setText(completed)
-                if !rest.isEmpty {
-                    editor.insert(rest)
-                    for _ in rest { _ = editor.handle(.left) }
-                }
+            if var again = tab, again.isStill(in: editor) {
+                again.next()
+                tab = again
+            } else {
+                tab = Completion.tab(text: editor.text, cursor: editor.cursor, nicks: { engine.nickCompletion(text: $0, cursor: $1) },
+                                     paths: { engine.fileCompletions(for: $0) })
             }
+            if let tab { editor.setText(tab.text, cursor: tab.cursor) }
         case .escape:
             break
         default:
@@ -123,6 +129,13 @@ final class Interface {
                 engine.submit(line)
             }
         }
+    }
+
+    /// The bell of the terminal, never more than once in two seconds whatever is said.
+    private func ring() {
+        guard !leaving, Date().timeIntervalSince(lastBell) >= 2 else { return }
+        lastBell = Date()
+        Terminal.writeAll("\u{07}")
     }
 
     // MARK: Drawing
@@ -136,9 +149,17 @@ final class Interface {
         }
     }
 
+    private func statusLeft() -> String {
+        if let tab, tab.isStill(in: editor) { return tab.hint }
+        return client.engine.tabsText
+    }
+
     private func statusRight() -> String {
         let engine = client.engine
         var parts: [String] = []
+        // First: what does not fit is cut at the end.
+        let mentions = engine.unseenMentionCount
+        if mentions > 0 { parts.append(mentions == 1 ? "1 mention" : "\(mentions) mentions") }
         if let transfer = engine.activeTransfer {
             switch transfer.state {
             case .running:
@@ -162,19 +183,27 @@ final class Interface {
         let engine = client.engine
         let size = Terminal.size()
         let buffer = engine.current
-        let content = ScreenContent(title: engine.titleText,
+        var content = ScreenContent(title: engine.titleText,
                                     lines: buffer.lines,
                                     timeText: { line in line.time.map { engine.timeText($0) } },
                                     scroll: buffer.scroll,
                                     fromTop: buffer.fromTop,
                                     users: engine.sidebarUsers,
                                     ownID: engine.ownID,
-                                    statusLeft: engine.tabsText,
+                                    statusLeft: statusLeft(),
                                     statusRight: statusRight(),
                                     prompt: "> ",
-                                    editor: editor)
-        let layout = Layout.render(content, width: size.width, height: size.height)
+                                    editor: editor,
+                                    reveal: buffer.reveal)
+        var layout = Layout.render(content, width: size.width, height: size.height)
         buffer.scroll = layout.scroll
+        buffer.reveal = nil
+        if engine.see(mentions: layout.mentions) {
+            // What is on screen is seen: the status line no longer counts it.
+            (content.reveal, content.scroll) = (nil, layout.scroll)
+            (content.statusLeft, content.statusRight) = (statusLeft(), statusRight())
+            layout = Layout.render(content, width: size.width, height: size.height)
+        }
         pageRows = layout.pageRows
 
         let full = force || size.width != previousSize.width || size.height != previousSize.height

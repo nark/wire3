@@ -3,7 +3,7 @@ import XCTest
 
 /// Drives the engine as the network and the keyboard would, and records what it asks for
 /// and what it prints.
-private final class Harness {
+final class Harness {
     let engine = Engine()
     var requests: [Request] = []
     var printed: [String] = []
@@ -35,6 +35,22 @@ private final class Harness {
     }
 
     var lastPrinted: String { printed.last ?? "" }
+
+    static let thread = ThreadSummary(id: "T1", board: "News", subject: "Plans", nick: "Ada")
+
+    func receiveThread(text: String = "Hello", posts: [Post] = []) {
+        engine.receive(.thread(id: "T1", text: text))
+        for post in posts { engine.receive(.post(thread: "T1", post)) }
+        engine.receive(.postListDone(thread: "T1"))
+    }
+
+    func openThread(text: String = "Hello", posts: [Post] = []) {
+        type("/threads News")
+        engine.receive(.threadList(Harness.thread))
+        engine.receive(.threadListDone)
+        type("/read 1")
+        receiveThread(text: text, posts: posts)
+    }
 }
 
 final class EngineTests: XCTestCase {
@@ -659,9 +675,17 @@ final class EngineTests: XCTestCase {
     func testNickCompletionUsesTheRoomShown() {
         let harness = Harness()
         harness.connect()
-        XCTAssertEqual(harness.engine.nickCompletions(for: "a"), ["Ana"])
-        XCTAssertEqual(harness.engine.nickCompletions(for: "B"), ["Bip"])
-        XCTAssertEqual(harness.engine.nickCompletions(for: ""), ["Ana", "Bip", "me"])
+        harness.engine.receive(.userJoin(chat: 1, User(id: 10, nick: "Aaron")))
+        XCTAssertEqual(harness.engine.nicksToComplete, ["Ana", "Bip", "Aaron"], "in the order they came, without oneself")
+        harness.type("/win server")
+        XCTAssertEqual(harness.engine.nicksToComplete, ["Ana", "Bip", "Aaron"])
+    }
+
+    func testOnTheBoardsThoseWhoWriteComeFirst() {
+        let harness = Harness()
+        harness.connect()
+        harness.openThread(posts: [Post(nick: "Zoé", text: "one"), Post(nick: "me", text: "two"), Post(nick: "Bip", text: "three")])
+        XCTAssertEqual(harness.engine.nicksToComplete, ["Bip", "Zoé", "Ada", "Ana"])
     }
 
     func testFileCompletionUsesTheFolderShown() {

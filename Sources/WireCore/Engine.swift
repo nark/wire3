@@ -50,6 +50,7 @@ public final class Engine {
     var requestedBoard: String?
     public internal(set) var currentThread: ThreadSummary?
     var pendingThreadText: String?
+    var pendingThreadFiles: [String] = []
     var pendingPosts: [Post] = []
     var awaitingOwnReply = false
 
@@ -67,12 +68,29 @@ public final class Engine {
 
     public internal(set) var transfers: [TransferProgress] = []
 
+    /// The rule of nicknames, shared by all the clients.
+    public var nickRule = NickRule.none
+    /// What names the user and was not seen yet, the oldest first.
+    var mentions: [Mention] = []
+    var lastMentionID = 0
+    /// A thread to open once the list of its board is there, for a mention.
+    var threadToOpen: String?
+    /// How many of the last posts that name the user were not seen, in a thread being opened for them.
+    var threadToReveal: (id: String, count: Int)?
+    /// The same in the thread on screen, which is being read again.
+    var newMentionsInThread = 0
+    var isReadingAgain = false
+    /// Who wrote in the thread shown, in the order of the posts.
+    var threadWriters: [String] = []
+
     // MARK: Outputs
 
     /// Something to send or to do.
     public var onRequest: ((Request) -> Void)?
     /// A line was added to a view (batch mode prints it).
     public var onLine: ((Buffer, Line) -> Void)?
+    /// Something names the user: the view, who wrote it, the text on one line.
+    public var onMention: ((Buffer, String, String) -> Void)?
     /// Something that is shown changed.
     public var onChange: (() -> Void)?
     /// When true, every progress report of a transfer is written as a line (batch mode);
@@ -122,6 +140,7 @@ public final class Engine {
 
     func remove(_ target: Buffer) {
         guard let index = buffers.firstIndex(where: { $0 === target }) else { return }
+        mentions.removeAll { $0.isLine(of: target) }
         let shown = current
         buffers.remove(at: index)
         if shown === target {
@@ -147,6 +166,8 @@ public final class Engine {
     private func select(_ index: Int) {
         currentIndex = index
         current.unread = 0
+        // The thread left open is on screen again.
+        if current.kind == .boards, case .thread(let id) = boardsPage { mentions.removeAll { $0.isThread(id) } }
         onChange?()
     }
 
@@ -173,6 +194,7 @@ public final class Engine {
         line.nick = line.nick.map(clean)
         if line.time == nil, line.kind != .text, line.kind != .heading { line.time = clock() }
         target.append(line)
+        if target.lines.count >= Buffer.lineLimit { forgetLostMentions(in: target) }
         if target !== current, line.kind == .say || line.kind == .action { target.unread += 1 }
         onLine?(target, line)
         onChange?()
@@ -189,6 +211,7 @@ public final class Engine {
     /// Empties a page and writes its new content; multi-line texts are split.
     func page(_ target: Buffer, _ lines: [Line]) {
         target.removeAllLines()
+        forgetLostMentions(in: target)
         target.fromTop = true
         for line in lines { emit(line, to: target) }
         onChange?()
@@ -238,19 +261,6 @@ public final class Engine {
 
     func nick(of id: UInt32) -> String {
         user(id: id)?.nick ?? "user \(id)"
-    }
-
-    /// Nicks that begin with `prefix` in the room shown (all known nicks elsewhere).
-    public func nickCompletions(for prefix: String) -> [String] {
-        let lowered = prefix.lowercased()
-        var names: [String] = []
-        if case .chat(let id) = current.kind {
-            names = users(inChat: id).map { $0.nick }.sorted { $0.lowercased() < $1.lowercased() }
-        } else {
-            for id in rooms.keys.sorted() { names.append(contentsOf: users(inChat: id).map { $0.nick }.sorted { $0.lowercased() < $1.lowercased() }) }
-        }
-        var seen = Set<String>()
-        return names.filter { $0.lowercased().hasPrefix(lowered) && seen.insert($0).inserted }
     }
 
     /// Files and folders of the folder shown whose name begins with `prefix`. Only what was
@@ -356,12 +366,15 @@ public final class Engine {
         }
     }
 
-    /// The views as shown in the status line: `[1:server] 2:#Public Chat 3:@Ana(2)`.
+    /// The views as shown in the status line: `[1:server] 2:#Public Chat(5,@1) 3:@Ana(2)`. After `@`, how
+    /// many messages name the user and were not seen.
     public var tabsText: String {
         var parts: [String] = []
         for (index, buffer) in buffers.enumerated() {
             var text = "\(index + 1):\(buffer.tabName)"
-            if buffer.unread > 0 { text += "(\(buffer.unread))" }
+            let named = unseenMentions(in: buffer)
+            let counts = [buffer.unread > 0 ? "\(buffer.unread)" : "", named > 0 ? "@\(named)" : ""].filter { !$0.isEmpty }
+            if !counts.isEmpty { text += "(" + counts.joined(separator: ",") + ")" }
             parts.append(index == currentIndex ? "[\(text)]" : text)
         }
         return parts.joined(separator: " ")
@@ -374,6 +387,9 @@ public final class Engine {
             return total
         }
     }
+
+    /// Mentions not seen yet, all views together.
+    public var unseenMentionCount: Int { mentions.count }
 
     /// The transfer to show in the status line, if one is running.
     public var activeTransfer: TransferProgress? {

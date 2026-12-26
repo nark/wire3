@@ -30,6 +30,11 @@ public struct LineEditor: Equatable {
         cursor = characters.count
     }
 
+    public mutating func setText(_ text: String, cursor: Int) {
+        setText(text)
+        self.cursor = min(max(0, cursor), characters.count)
+    }
+
     public mutating func insert(_ text: String) {
         // A combining mark typed after its letter joins it: the string is rebuilt so that
         // characters are whole grapheme clusters again.

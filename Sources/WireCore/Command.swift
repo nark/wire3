@@ -30,6 +30,7 @@ public enum Command: Equatable {
     case put(local: String, remote: String?)
     case transfers
     case window(String)
+    case nextMention
     case nextWindow
     case previousWindow
     case close
@@ -89,6 +90,7 @@ public enum CommandParser {
                     summary: "Upload a file to the current folder (resumes when the server can)"),
         CommandHelp(name: "transfers", aliases: [], usage: "/transfers", summary: "List the transfers of this session"),
         CommandHelp(name: "win", aliases: ["w", "view"], usage: "/win <number or name>", summary: "Show another view (also Alt-1..9, Ctrl-N, Ctrl-P)"),
+        CommandHelp(name: "mention", aliases: ["mentions"], usage: "/mention", summary: "Go to the next message that names you (also Ctrl-G)"),
         CommandHelp(name: "next", aliases: [], usage: "/next", summary: "Show the next view"),
         CommandHelp(name: "prev", aliases: [], usage: "/prev", summary: "Show the previous view"),
         CommandHelp(name: "close", aliases: [], usage: "/close", summary: "Close the current private conversation, or leave the room"),
@@ -206,6 +208,7 @@ public enum CommandParser {
         case "win":
             guard let argument else { return usage }
             return .command(.window(argument))
+        case "mention": return .command(.nextMention)
         case "next": return .command(.nextWindow)
         case "prev": return .command(.previousWindow)
         case "close": return .command(.close)

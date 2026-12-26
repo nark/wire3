@@ -150,7 +150,7 @@ var batch: Batch?
 var interface: Interface?
 if interactive {
     let depth: ColorDepth = options.noColor ? .none : Terminal.colorDepth(environment: environment)
-    interface = Interface(client: client, depth: depth)
+    interface = Interface(client: client, depth: depth, ringsBell: options.bell || config.bell == true)
     interface?.start()
 } else {
     batch = Batch(client: client, linger: options.linger)

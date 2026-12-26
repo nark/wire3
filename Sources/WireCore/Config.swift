@@ -43,9 +43,12 @@ public struct WireConfig: Codable, Equatable {
     public var status: String?
     /// Where downloads are written; the current directory when absent.
     public var downloads: String?
+    /// Rings the bell of the terminal when a message names the user.
+    public var bell: Bool?
     public var bookmarks: [Bookmark]
 
-    public init(nick: String? = nil, status: String? = nil, downloads: String? = nil, bookmarks: [Bookmark] = []) {
+    public init(nick: String? = nil, status: String? = nil, downloads: String? = nil, bell: Bool? = nil, bookmarks: [Bookmark] = []) {
+        self.bell = bell
         self.nick = nick
         self.status = status
         self.downloads = downloads
@@ -57,6 +60,7 @@ public struct WireConfig: Codable, Equatable {
         nick = try container.decodeIfPresent(String.self, forKey: .nick)
         status = try container.decodeIfPresent(String.self, forKey: .status)
         downloads = try container.decodeIfPresent(String.self, forKey: .downloads)
+        bell = try container.decodeIfPresent(Bool.self, forKey: .bell)
         bookmarks = try container.decodeIfPresent([Bookmark].self, forKey: .bookmarks) ?? []
     }
 

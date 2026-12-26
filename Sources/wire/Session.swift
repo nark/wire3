@@ -348,13 +348,13 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
                            text: message.string(forField: "wired.chat.topic.topic") ?? "")]
         case "wired.chat.say":
             return [.say(chat: chat, userID: message.uint32(forField: "wired.user.id") ?? 0,
-                         text: Session.withAttachments(message.string(forField: "wired.chat.say") ?? "", message))]
+                         text: message.string(forField: "wired.chat.say") ?? "", files: Session.attachments(message))]
         case "wired.chat.me":
             return [.action(chat: chat, userID: message.uint32(forField: "wired.user.id") ?? 0,
-                            text: Session.withAttachments(message.string(forField: "wired.chat.me") ?? "", message))]
+                            text: message.string(forField: "wired.chat.me") ?? "", files: Session.attachments(message))]
         case "wired.message.message":
             return [.privateMessage(userID: message.uint32(forField: "wired.user.id") ?? 0,
-                                    text: Session.withAttachments(message.string(forField: "wired.message.message") ?? "", message))]
+                                    text: message.string(forField: "wired.message.message") ?? "", files: Session.attachments(message))]
         case "wired.message.broadcast":
             return [.broadcast(userID: message.uint32(forField: "wired.user.id") ?? 0,
                                text: message.string(forField: "wired.message.broadcast") ?? "")]
@@ -378,17 +378,21 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
             return [.threadListDone]
         case "wired.board.thread":
             guard let id = message.uuid(forField: "wired.board.thread") else { return [] }
-            return [.thread(id: id, text: Session.withAttachments(message.string(forField: "wired.board.text") ?? "", message))]
+            return [.thread(id: id, text: message.string(forField: "wired.board.text") ?? "", files: Session.attachments(message))]
         case "wired.board.post_list":
             guard let id = message.uuid(forField: "wired.board.thread") else { return [] }
             return [.post(thread: id, Post(nick: message.string(forField: "wired.user.nick") ?? "",
                                            date: message.date(forField: "wired.board.post_date"),
-                                           text: Session.withAttachments(message.string(forField: "wired.board.text") ?? "", message)))]
+                                           text: message.string(forField: "wired.board.text") ?? "",
+                                           files: Session.attachments(message)))]
         case "wired.board.post_list.done":
             guard let id = message.uuid(forField: "wired.board.thread") else { return [] }
             return [.postListDone(thread: id)]
         case "wired.board.thread_added":
-            return thread(from: message).map { [.threadAdded($0)] } ?? []
+            return thread(from: message).map {
+                [.threadAdded($0, text: message.string(forField: "wired.board.text") ?? "",
+                              isOwn: message.bool(forField: "wired.board.own_thread") ?? false)]
+            } ?? []
         case "wired.board.thread_changed":
             guard let id = message.uuid(forField: "wired.board.thread") else { return [] }
             // Only a change that carries a post is a new reply.
@@ -397,7 +401,9 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
                                    board: message.string(forField: "wired.board.board") ?? "",
                                    subject: message.string(forField: "wired.board.subject") ?? "",
                                    replies: message.uint32(forField: "wired.board.replies") ?? 0,
-                                   nick: isReply ? message.string(forField: "wired.user.nick") : nil)]
+                                   nick: isReply ? message.string(forField: "wired.user.nick") : nil,
+                                   text: isReply ? message.string(forField: "wired.board.text") ?? "" : "",
+                                   isOwn: message.bool(forField: "wired.board.own_post") ?? false)]
         default:
             return nil
         }
@@ -429,13 +435,11 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         }
     }
 
-    /// The text of a message followed by one line per attached file, which a terminal cannot show.
-    private static func withAttachments(_ text: String, _ message: P7Message) -> String {
-        guard let descriptors = message.stringList(forField: "wired.attachment.descriptors"), !descriptors.isEmpty else { return text }
+    /// The names of the files attached to a message.
+    private static func attachments(_ message: P7Message) -> [String] {
         struct Descriptor: Decodable { let name: String }
-        let names = descriptors.compactMap { try? JSONDecoder().decode(Descriptor.self, from: Data($0.utf8)).name }
-        let lines = names.map { "[attached file: \($0)]" }
-        return ([text] + lines).filter { !$0.isEmpty }.joined(separator: "\n")
+        return (message.stringList(forField: "wired.attachment.descriptors") ?? [])
+            .compactMap { try? JSONDecoder().decode(Descriptor.self, from: Data($0.utf8)).name }
     }
 
     private static func fileKind(_ value: UInt32?) -> FileEntry.Kind {

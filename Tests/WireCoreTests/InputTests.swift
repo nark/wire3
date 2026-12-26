@@ -256,13 +256,13 @@ final class LineEditorTests: XCTestCase {
 }
 
 final class CompletionTests: XCTestCase {
-    private let nicks = ["Ana", "Anatole", "Bip", "léa"]
+    private let nicks = ["Bip", "Ana", "Anatole", "léa"]
 
-    private func complete(_ line: String) -> String? {
-        Completion.complete(line: line) { prefix in
-            nicks.filter { $0.lowercased().hasPrefix(prefix.lowercased()) }
-        }
+    private func tab(_ text: String, cursor: Int? = nil) -> TabResult? {
+        Completion.tab(text: text, cursor: cursor ?? text.count, nicks: { NickRule.simple.completion($0, $1, self.nicks) })
     }
+
+    private func complete(_ line: String) -> String? { tab(line)?.text }
 
     func testSingleMatchAtLineStartGetsAColon() {
         XCTAssertEqual(complete("bi"), "Bip: ")
@@ -275,14 +275,49 @@ final class CompletionTests: XCTestCase {
 
     func testSeveralMatchesCompleteTheCommonPart() {
         XCTAssertEqual(complete("a"), "Ana")
-        XCTAssertNil(complete("Ana"))
+        XCTAssertEqual(complete("hello @a"), "hello @Ana")
+        XCTAssertEqual(tab("a")?.hint, "Tab: Ana  Anatole")
+    }
+
+    func testTabAgainGivesTheNextNicknameInTheOrderOfArrival() throws {
+        var editor = LineEditor()
+        var result = try XCTUnwrap(tab("hello @"))
+        XCTAssertEqual(result.text, "hello @Bip ")
+        XCTAssertEqual(result.hint, "Tab 1/4: [Bip]  Ana  Anatole  léa")
+        editor.setText(result.text, cursor: result.cursor)
+        XCTAssertTrue(result.isStill(in: editor))
+        result.next()
+        XCTAssertEqual(result.text, "hello @Ana ")
+        XCTAssertEqual(result.hint, "Tab 2/4: [Ana]  Anatole  léa")
+        (0..<3).forEach { _ in result.next() }
+        XCTAssertEqual(result.text, "hello @Bip ", "and round again")
+        // Any key ends it.
+        editor.setText(result.text, cursor: result.cursor)
+        _ = editor.handle(.character("x"))
+        XCTAssertFalse(result.isStill(in: editor))
+        // What they share was already typed: the first one at once.
+        XCTAssertEqual(tab("Ana")?.text, "Ana: ")
+        XCTAssertFalse(try XCTUnwrap(tab("bi")).isStill(in: editor), "one nickname: nothing to go through")
+    }
+
+    func testTheTextAfterTheCursorStays() throws {
+        let result = try XCTUnwrap(tab("hello @bi how are you", cursor: 9))
+        XCTAssertEqual(result.text, "hello @Bip how are you")
+        XCTAssertEqual(result.cursor, 11)
+        let start = try XCTUnwrap(tab("bi hello", cursor: 2))
+        XCTAssertEqual(start.text, "Bip: hello")
+        XCTAssertEqual(start.cursor, 5)
+        XCTAssertEqual(tab("hello @a there", cursor: 8)?.text, "hello @Ana there")
+        XCTAssertEqual(tab("hello @a there", cursor: 8)?.cursor, 10)
+        XCTAssertEqual(tab("/msg bi hello", cursor: 7)?.text, "/msg Bip hello")
+        XCTAssertEqual(tab("@bi")?.text, "@Bip ", "no colon after @")
     }
 
     func testNothingToComplete() {
         XCTAssertNil(complete(""))
         XCTAssertNil(complete("hello "))
         XCTAssertNil(complete("zz"))
-        XCTAssertNil(complete("/jo"))
+        XCTAssertNil(complete("/zz"))
     }
 }
 
@@ -298,9 +333,8 @@ final class TabCompletionTests: XCTestCase {
     ]
 
     private func complete(_ line: String) -> String? {
-        Completion.complete(line: line,
-                            nicks: { prefix in self.nicks.filter { $0.lowercased().hasPrefix(prefix.lowercased()) } },
-                            paths: { prefix in self.files.filter { $0.name.lowercased().hasPrefix(prefix.lowercased()) } })
+        Completion.tab(text: line, cursor: line.count, nicks: { NickRule.simple.completion($0, $1, self.nicks) },
+                       paths: { prefix in self.files.filter { $0.name.lowercased().hasPrefix(prefix.lowercased()) } })?.text
     }
 
     func testACommandNameIsCompletedWithASpace() {
@@ -346,6 +380,8 @@ final class TabCompletionTests: XCTestCase {
         XCTAssertEqual(complete("/m an"), "/m Ana")
         XCTAssertNil(complete("/msg "))
         XCTAssertNil(complete("/query zz"))
+        XCTAssertEqual(complete("/msg @bi"), "/msg Bip ", "a command takes the nickname alone")
+        XCTAssertEqual(complete("/msg @"), "/msg Ana ")
     }
 
     func testANickWithSpacesIsQuoted() {

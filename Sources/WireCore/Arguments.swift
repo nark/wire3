@@ -10,6 +10,7 @@ public struct Options: Equatable {
     public var version = false
     public var debug = false
     public var noColor = false
+    public var bell = false
     public var downloads: String?
     public var spec: String?
     /// Batch mode: seconds to keep listening after the last command.
@@ -39,6 +40,8 @@ public struct Options: Equatable {
       --linger <seconds>  batch mode: time to keep listening after the last
                           command (default: 1)
       --spec <file>       protocol description to use instead of the bundled wired.xml
+      --bell              ring the bell of the terminal when a message names you
+                          (also: "bell": true in config.json)
       --no-color          no colour and no text attribute (also: NO_COLOR set)
       --debug             print the name of every message received on standard error
       --help, -h          show this help
@@ -87,6 +90,7 @@ public struct Options: Equatable {
             case "--batch": options.batch = true
             case "--debug": options.debug = true
             case "--no-color": options.noColor = true
+            case "--bell": options.bell = true
             case "--nick": options.nick = try value(for: name, inline: inline)
             case "--status": options.status = try value(for: name, inline: inline)
             case "--icon": options.icon = try value(for: name, inline: inline)

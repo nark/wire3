@@ -39,6 +39,10 @@ final class Batch {
         engine.onLine = { [weak self] buffer, line in
             self?.printLine("[\(buffer.label)] \(line.plain)")
         }
+        // Beside the line itself, which stays what it has always been.
+        engine.onMention = { [weak self] buffer, nick, text in
+            self?.printLine("[\(buffer.label)] @@ <\(nick)> \(text)")
+        }
         engine.onChange = { [weak self] in
             guard let self, !self.readySignalled, engine.isSettled else { return }
             self.readySignalled = true

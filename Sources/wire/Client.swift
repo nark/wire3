@@ -26,6 +26,7 @@ final class Client {
         if let downloads = options.downloads ?? config.downloads {
             session.transfers.downloadDirectory = downloads
         }
+        engine.nickRule = .shared
         engine.onRequest = { [weak self] request in self?.handle(request) }
     }
 

@@ -84,6 +84,7 @@ extension Engine {
 
     func openThread(_ thread: ThreadSummary) {
         currentThread = thread
+        isReadingAgain = false
         pendingThreadText = nil
         pendingPosts = []
         send(.getThread(id: thread.id))
@@ -96,7 +97,9 @@ extension Engine {
         }
         info("Public chat rooms:")
         for chat in chatNames {
-            info("  \(chat.id)  \(chat.name)" + (wantedChats.contains(chat.id) ? "  (joined)" : ""))
+            var line = Line(.info, "  \(chat.id)  \(chat.name)" + (wantedChats.contains(chat.id) ? "  (joined)" : ""))
+            line.names = buffers.contains { $0.kind == .chat(chat.id) && unseenMentions(in: $0) > 0 }
+            emit(line, to: current)
         }
     }
 
@@ -125,7 +128,8 @@ extension Engine {
         }
         emit(Line(.text, ""), to: target)
         emit(Line(.text, "Text without a leading / is said in the room or conversation shown; //text says /text."), to: target)
-        emit(Line(.text, "Keys: PgUp/PgDn scroll, Ctrl-N/Ctrl-P or Alt-1..9 change view, Tab completes a command, a nick or a file name, "
+        emit(Line(.text, "Keys: PgUp/PgDn scroll, Ctrl-N/Ctrl-P or Alt-1..9 change view, Ctrl-G goes to the next message that names you, "
+            + "Tab completes a command, a nick or a file name (again: the next nick), "
             + "Ctrl-A/E/U/K/W edit the line, Up/Down recall it, Ctrl-L redraws, Ctrl-C quits.", hang: 6), to: target)
     }
 
@@ -418,6 +422,8 @@ extension Engine {
                 }
                 show(index: index)
             }
+        case .nextMention:
+            showNextMention()
         case .nextWindow:
             showNext()
         case .previousWindow:
@@ -434,6 +440,7 @@ extension Engine {
             }
         case .clear:
             current.removeAllLines()
+            forgetLostMentions(in: current)
             onChange?()
         default:
             return false

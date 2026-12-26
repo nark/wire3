@@ -94,11 +94,23 @@ public struct Post: Equatable {
     public var nick: String
     public var date: Date?
     public var text: String
+    /// The names of the files attached.
+    public var files: [String]
 
-    public init(nick: String, date: Date? = nil, text: String) {
+    public init(nick: String, date: Date? = nil, text: String, files: [String] = []) {
+        self.files = files
         self.nick = nick
         self.date = date
         self.text = text
+    }
+}
+
+/// The files attached to a message, which a terminal cannot show: a line for each, apart from the text
+/// so that their names are not taken for what was said.
+enum Attachment {
+    static func joining(_ names: [String], to text: String) -> String {
+        guard !names.isEmpty else { return text }
+        return ([text] + names.map { "[attached file: \(TextWidth.sanitize($0))]" }).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
 
@@ -242,20 +254,21 @@ public enum ServerEvent: Equatable {
     case userStatus(chat: UInt32, User)
     case userRemoved(chat: UInt32, id: UInt32, by: UInt32?, reason: String, how: String)
     case topic(chat: UInt32, nick: String, text: String)
-    case say(chat: UInt32, userID: UInt32, text: String)
-    case action(chat: UInt32, userID: UInt32, text: String)
-    case privateMessage(userID: UInt32, text: String)
+    case say(chat: UInt32, userID: UInt32, text: String, files: [String] = [])
+    case action(chat: UInt32, userID: UInt32, text: String, files: [String] = [])
+    case privateMessage(userID: UInt32, text: String, files: [String] = [])
     case broadcast(userID: UInt32, text: String)
 
     case boardList(Board)
     case boardListDone
     case threadList(ThreadSummary)
     case threadListDone
-    case thread(id: String, text: String)
+    case thread(id: String, text: String, files: [String] = [])
     case post(thread: String, Post)
     case postListDone(thread: String)
-    case threadAdded(ThreadSummary)
-    case threadChanged(thread: String, board: String, subject: String, replies: UInt32, nick: String?)
+    case threadAdded(ThreadSummary, text: String = "", isOwn: Bool = false)
+    /// `nick`, `text` and `isOwn` are those of a new reply, when there is one.
+    case threadChanged(thread: String, board: String, subject: String, replies: UInt32, nick: String?, text: String = "", isOwn: Bool = false)
 
     case fileList(FileEntry)
     case fileListDone(path: String, available: UInt64)

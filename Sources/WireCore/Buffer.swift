@@ -27,9 +27,14 @@ public struct Line: Equatable {
     public var text: String
     /// Columns by which the following rows are indented when the text is folded.
     public var hang = 0
+    /// It names the user, or leads to what does: shown with `@` in front.
+    public var names = false
+    /// The number of the mention this line is, seen once the line is on screen.
+    public var mention: Int?
 
     public init(_ kind: Kind, _ text: String, nick: String? = nil, time: Date? = nil, tint: Tint = .plain, own: Bool = false,
-                hang: Int = 0) {
+                hang: Int = 0, names: Bool = false) {
+        self.names = names
         self.hang = hang
         self.kind = kind
         self.text = text
@@ -57,16 +62,19 @@ public struct Line: Equatable {
         if let timeText, kind != .text, kind != .heading {
             prefix.append(Span(timeText + " ", .dim))
         }
+        // A sign, not a colour alone. Bold carries it to the whole text of a message.
+        if names { prefix.append(Span("@ ", Style(tint: .orange, bold: true))) }
+        let said = names ? Style.bold : .plain
         switch kind {
         case .say:
             prefix.append(Span("<", .dim))
             prefix.append(Span(nick ?? "?", Style(tint: own ? .cyan : tint, bold: true)))
             prefix.append(Span("> ", .dim))
-            return (prefix, Span(text))
+            return (prefix, Span(text, said))
         case .action:
             prefix.append(Span("* ", Style(tint: .orange)))
             prefix.append(Span((nick ?? "?") + " ", Style(tint: own ? .cyan : tint, bold: true)))
-            return (prefix, Span(text))
+            return (prefix, Span(text, said))
         case .info:
             prefix.append(Span("-- ", Style(tint: .grey)))
             return (prefix, Span(text, Style(tint: .grey)))
@@ -74,7 +82,8 @@ public struct Line: Equatable {
             prefix.append(Span("!! ", Style(tint: .red, bold: true)))
             return (prefix, Span(text, Style(tint: .red)))
         case .text:
-            return (prefix, Span(text))
+            // In a list, the sign takes the place of the margin: the columns stay in line.
+            return (prefix, Span(names && text.hasPrefix("  ") ? String(text.dropFirst(2)) : text, said))
         case .heading:
             prefix.append(Span("== ", Style(tint: .blue, bold: true)))
             return (prefix, Span(text, Style(tint: .blue, bold: true)))
@@ -101,6 +110,8 @@ public final class Buffer {
     public var scroll = 0
     /// Pages (a list, a thread) are read from their first line; conversations from their last.
     public var fromTop = false
+    /// The mention to bring on screen at the next drawing.
+    public var reveal: Int?
     public static let lineLimit = 5000
 
     public init(kind: Kind, title: String) {

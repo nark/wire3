@@ -185,6 +185,8 @@ final class OptionsTests: XCTestCase {
         XCTAssertEqual(options.downloads, "/tmp/dl")
         XCTAssertEqual(options.linger, 2.5)
         XCTAssertTrue(options.noColor)
+        XCTAssertFalse(options.bell, "silent unless asked")
+        XCTAssertTrue(try Options.parse(["--bell", "host"]).bell)
         XCTAssertTrue(options.debug)
         XCTAssertEqual(options.target, "ana@host")
     }
