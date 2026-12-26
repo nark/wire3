@@ -26,6 +26,7 @@ final class Interface {
     func start() {
         Terminal.takeScreen()
 
+        client.engine.loadsPages = true
         client.engine.onChange = { [weak self] in self?.scheduleRedraw() }
         client.onQuit = { [weak self] in self?.leave(code: 0) }
         client.session.onGiveUp = { [weak self] in self?.connectionGivenUp() }

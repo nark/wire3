@@ -297,6 +297,7 @@ extension Engine {
             show(buffer(.boards))
             guard requireOnline() else { return true }
             pendingBoards = []
+            hasAskedForBoards = true
             send(.getBoards)
         case .threads(let argument):
             show(buffer(.boards))
@@ -372,6 +373,7 @@ extension Engine {
             show(buffer(.files))
             guard requireOnline() else { return true }
             pendingEntries = []
+            hasAskedForFiles = true
             send(.listDirectory(remotePath(for: argument)))
         case .changeDirectory(let argument):
             run(.files(argument))

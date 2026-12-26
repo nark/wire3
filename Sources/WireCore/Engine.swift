@@ -57,6 +57,14 @@ public final class Engine {
     public internal(set) var entries: [FileEntry] = []
     var pendingEntries: [FileEntry] = []
 
+    var hasListedFiles = false
+
+    /// When true, the boards and the files are listed when their view is first shown. Batch mode leaves
+    /// it false: a script gets what it asks for.
+    public var loadsPages = false
+    var hasAskedForBoards = false
+    var hasAskedForFiles = false
+
     public internal(set) var transfers: [TransferProgress] = []
 
     // MARK: Outputs
@@ -124,15 +132,35 @@ public final class Engine {
         }
     }
 
+    /// Goes to a view, by its place in the list.
     public func show(index: Int) {
         guard index >= 0, index < buffers.count else { return }
+        select(index)
+        loadPageIfNeeded()
+    }
+
+    /// Goes to a view for a command that says itself what must be loaded in it.
+    func show(_ target: Buffer) {
+        if let index = buffers.firstIndex(where: { $0 === target }) { select(index) }
+    }
+
+    private func select(_ index: Int) {
         currentIndex = index
         current.unread = 0
         onChange?()
     }
 
-    func show(_ target: Buffer) {
-        if let index = buffers.firstIndex(where: { $0 === target }) { show(index: index) }
+    /// The boards and the files are listed the first time they are seen, once per connection when the server refuses.
+    func loadPageIfNeeded() {
+        guard loadsPages, isOnline else { return }
+        switch current.kind {
+        case .boards where boardsPage == .none && !hasAskedForBoards:
+            run(.boards)
+        case .files where !hasListedFiles && !hasAskedForFiles:
+            run(.files(nil))
+        default:
+            break
+        }
     }
 
     public func showNext() { show(index: (currentIndex + 1) % buffers.count) }

@@ -70,6 +70,8 @@ extension Engine {
             ownID = userID
             ownNick = nick
             rooms.removeAll()
+            hasAskedForBoards = false
+            hasAskedForFiles = false
             let target = buffer(.server)
             info("Connected to \(summary.name.isEmpty ? address : summary.name) as \(nick).", to: target)
             if !summary.keyExchange.isEmpty { info("Key exchange: \(summary.keyExchange).", to: target) }
@@ -82,6 +84,7 @@ extension Engine {
             send(.subscribeBoards)
             // The first room is what a user wants to see on arrival.
             if current.kind == .server, let first = wantedChats.first { show(buffer(.chat(first))) }
+            loadPageIfNeeded()
         case .notice(let text):
             info(text, to: buffer(.server))
         case .connectionLost(let reason):
@@ -313,6 +316,7 @@ extension Engine {
         case .fileList(let entry):
             pendingEntries.append(entry)
         case .fileListDone(let path, let available):
+            hasListedFiles = true
             directory = path.isEmpty ? "/" : path
             entries = pendingEntries.sorted { $0.name.lowercased() < $1.name.lowercased() }
             pendingEntries = []

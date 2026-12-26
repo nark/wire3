@@ -607,6 +607,55 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(harness.engine.current.scroll, 0)
     }
 
+    func testTheBoardsAndTheFilesAreListedWhenFirstShown() {
+        let harness = Harness()
+        harness.engine.loadsPages = true
+        harness.connect()
+        let (boards, files) = (harness.engine.buffers.count - 2, harness.engine.buffers.count - 1)
+        harness.engine.show(index: boards)
+        XCTAssertEqual(harness.requests, [.getBoards])
+        harness.engine.show(index: files)
+        harness.engine.show(index: boards)
+        XCTAssertEqual(harness.requests, [.getBoards, .listDirectory("/")], "asked once, even before the answer")
+        harness.engine.receive(.boardListDone)
+        harness.engine.receive(.fileListDone(path: "/", available: 0))
+        harness.requests.removeAll()
+        // What was read stays there after a reconnection; what never came is asked again.
+        harness.connect()
+        harness.engine.showNext()
+        XCTAssertEqual(harness.requests, [])
+
+        let refused = Harness()
+        refused.engine.loadsPages = true
+        refused.connect()
+        refused.type("/win files")
+        refused.engine.receive(.error(name: "wired.error.permission_denied", text: ""))
+        XCTAssertEqual(refused.lastPrinted, "[files] !! Server error: permission denied")
+        refused.type("/win server")
+        refused.type("/win files")
+        XCTAssertEqual(refused.requests, [.listDirectory("/")])
+        refused.connect()
+        XCTAssertEqual(refused.engine.current.kind, .files)
+        refused.type("/prev")
+        refused.type("/next")
+        XCTAssertEqual(refused.requests, [.getBoards], "the files were asked when the connection came back, the view being shown")
+    }
+
+    func testACommandThatListsAsksOnlyOnceAndABatchOnlyWhatItSays() {
+        let harness = Harness()
+        harness.engine.loadsPages = true
+        harness.connect()
+        harness.type("/boards")
+        harness.type("/files /Docs")
+        XCTAssertEqual(harness.requests, [.getBoards, .listDirectory("/Docs")])
+
+        let batch = Harness()
+        batch.connect()
+        batch.type("/win boards")
+        batch.type("/win files")
+        XCTAssertEqual(batch.requests, [])
+    }
+
     func testNickCompletionUsesTheRoomShown() {
         let harness = Harness()
         harness.connect()
