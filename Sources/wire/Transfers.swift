@@ -9,7 +9,7 @@ final class TransferManager {
     private unowned let session: Session
     private let lock = NSLock()
     private var nextID = 1
-    private var active = 0
+    private var active: [Int: Running] = [:]
     /// Where downloads go when no place is given.
     var downloadDirectory = FileManager.default.currentDirectoryPath
     /// The least time between two progress reports of one transfer.
@@ -25,25 +25,95 @@ final class TransferManager {
     var isBusy: Bool {
         lock.lock()
         defer { lock.unlock() }
-        return active > 0
+        return !active.isEmpty
+    }
+
+    /// A transfer in progress: what it writes, and what ends it from another thread.
+    private struct Running {
+        let direction: TransferProgress.Direction
+        let destination: String
+        var connection: Connection?
+        var isCancelled = false
+    }
+
+    private struct Cancelled: Error {}
+
+    /// Ends a transfer, wherever it is: connecting, waiting in the queue of the server, or running. The server
+    /// gives its place to the next one, and what was received or sent stays, to be continued.
+    func cancel(_ id: Int) {
+        lock.lock()
+        active[id]?.isCancelled = true
+        let connection = active[id]?.connection
+        lock.unlock()
+        connection?.abort()
+    }
+
+    private func isCancelled(_ id: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return active[id]?.isCancelled ?? false
+    }
+
+    /// A connection for a transfer, which `cancel` can end from then on.
+    private func connect(_ id: Int) throws -> Connection {
+        let connection = session.makeConnection(interactive: false)
+        lock.lock()
+        let isCancelled = active[id]?.isCancelled ?? false
+        active[id]?.connection = connection
+        lock.unlock()
+        if isCancelled { throw Cancelled() }
+        do {
+            try connection.connect(withUrl: session.account.url)
+        } catch {
+            connection.disconnect()
+            throw error
+        }
+        return connection
+    }
+
+    /// Two transfers must not write the same file. One that was just cancelled is given the time to let it go.
+    private func waitForDestination(_ id: Int) throws {
+        for attempt in 0... {
+            lock.lock()
+            let own = active[id]
+            let other = active.first { $0.key < id && $0.value.direction == own?.direction && $0.value.destination == own?.destination }?.value
+            lock.unlock()
+            guard let other else { return }
+            if own?.isCancelled == true { throw Cancelled() }
+            guard other.isCancelled, attempt < 200 else { throw Failure(reason: "\(own?.destination ?? "") is already being transferred") }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+    }
+
+    /// How a transfer ended.
+    private func outcome(_ id: Int, of body: () throws -> Void) -> TransferProgress.State {
+        do {
+            try waitForDestination(id)
+            try body()
+            return .finished
+        } catch {
+            // Its connection was ended on purpose: whatever that broke is not a failure.
+            if isCancelled(id) { return .cancelled }
+            return .failed((error as? Failure)?.reason ?? Session.describe(error))
+        }
     }
 
     private struct Failure: Error {
         let reason: String
     }
 
-    private func begin() -> Int {
+    private func begin(_ direction: TransferProgress.Direction, _ destination: String) -> Int {
         lock.lock()
         defer { lock.unlock() }
         let id = nextID
         nextID += 1
-        active += 1
+        active[id] = Running(direction: direction, destination: destination)
         return id
     }
 
-    private func end() {
+    private func end(_ id: Int) {
         lock.lock()
-        active -= 1
+        active[id] = nil
         lock.unlock()
     }
 
@@ -81,20 +151,13 @@ final class TransferManager {
         } else {
             destination = (TransferManager.expand(downloadDirectory) as NSString).appendingPathComponent(name)
         }
-        let id = begin()
+        let id = begin(.download, destination)
         var progress = TransferProgress(id: id, direction: .download, name: name, total: expectedSize ?? 0, destination: destination)
         session.report(progress)
 
         let thread = Thread { [self] in
-            defer { end() }
-            do {
-                try runDownload(remote: remote, destination: destination, progress: &progress)
-                progress.state = .finished
-            } catch let failure as Failure {
-                progress.state = .failed(failure.reason)
-            } catch {
-                progress.state = .failed(Session.describe(error))
-            }
+            defer { end(id) }
+            progress.state = outcome(id) { try runDownload(remote: remote, destination: destination, progress: &progress) }
             session.report(progress)
         }
         thread.name = "wire.download"
@@ -114,8 +177,7 @@ final class TransferManager {
         let partial = destination + TransferManager.partialSuffix
         let offset = TransferManager.fileSize(partial)
 
-        let connection = session.makeConnection(interactive: false)
-        try connection.connect(withUrl: session.account.url)
+        let connection = try connect(progress.id)
         defer { connection.disconnect() }
 
         let request = P7Message(withName: "wired.transfer.download_file", spec: session.protocolSpec)
@@ -183,20 +245,13 @@ final class TransferManager {
         let source = TransferManager.expand(local)
         let name = (source as NSString).lastPathComponent
         let remote = Format.remotePath(name, relativeTo: remoteDirectory)
-        let id = begin()
+        let id = begin(.upload, remote)
         var progress = TransferProgress(id: id, direction: .upload, name: name, destination: remote)
         session.report(progress)
 
         let thread = Thread { [self] in
-            defer { end() }
-            do {
-                try runUpload(source: source, remote: remote, progress: &progress)
-                progress.state = .finished
-            } catch let failure as Failure {
-                progress.state = .failed(failure.reason)
-            } catch {
-                progress.state = .failed(Session.describe(error))
-            }
+            defer { end(id) }
+            progress.state = outcome(id) { try runUpload(source: source, remote: remote, progress: &progress) }
             session.report(progress)
         }
         thread.name = "wire.upload"
@@ -216,8 +271,7 @@ final class TransferManager {
         let size = TransferManager.fileSize(source)
         progress.total = size
 
-        let connection = session.makeConnection(interactive: false)
-        try connection.connect(withUrl: session.account.url)
+        let connection = try connect(progress.id)
         defer { connection.disconnect() }
 
         let request = P7Message(withName: "wired.transfer.upload_file", spec: session.protocolSpec)
@@ -293,6 +347,7 @@ final class TransferManager {
                 silentReads = 0
             } catch {
                 // A read gives up after some seconds of silence: while queued, silence is normal.
+                if isCancelled(progress.id) { throw Cancelled() }
                 silentReads += 1
                 var maySayNothing = isPatient
                 if case .queued = progress.state { maySayNothing = true }

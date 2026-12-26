@@ -71,9 +71,11 @@ public enum Completion {
     /// - `/jo` becomes `/join `; `/book` becomes `/bookmark`, what `/bookmark` and `/bookmarks` share.
     /// - After `/msg`, `/query` and `/whois` a nick is completed, between quotes if it has spaces.
     /// - After `/files`, `/cd`, `/info` and `/get` a name of the folder shown is completed.
+    /// - After `/cancel` the name of a transfer running or waiting is completed.
     /// - Anywhere else, nicknames are completed as in every client, after `@` or not.
     public static func tab(text: String, cursor: Int, nicks: (_ text: String, _ cursor: Int) -> NickCompletion?,
-                           paths: (String) -> [PathCandidate] = { _ in [] }) -> TabResult? {
+                           paths: (String) -> [PathCandidate] = { _ in [] },
+                           transfers: (String) -> [String] = { _ in [] }) -> TabResult? {
         let line = String(text.prefix(cursor))
         let rest = String(text.dropFirst(cursor))
         func result(_ completed: String?) -> TabResult? {
@@ -92,6 +94,11 @@ public enum Completion {
         if pathCommands.contains(entry.name) {
             // `/files` takes the rest of the line as it is; the others accept a quoted name.
             return result(completePath(head: head, argument: argument, quotes: entry.name != "files", candidates: paths))
+        }
+        if entry.name == "cancel" {
+            let typed = argument.hasPrefix("\"") ? String(argument.dropFirst()) : argument
+            guard !typed.isEmpty, !typed.contains("\"") else { return nil }
+            return result(completeName(head: head, typed: typed, names: transfers(typed), quotes: true, folders: []))
         }
         if nickCommands.contains(entry.name) {
             let isQuoted = argument.hasPrefix("\"")

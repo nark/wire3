@@ -19,7 +19,7 @@ extension Engine {
         case .failed:
             fail(progress.summary, to: target)
             if current !== target { fail(progress.summary) }
-        case .finished:
+        case .finished, .cancelled:
             info(progress.summary, to: target)
             if current !== target { info(progress.summary) }
         case .running:

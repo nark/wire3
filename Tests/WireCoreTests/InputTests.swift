@@ -422,6 +422,17 @@ final class TabCompletionTests: XCTestCase {
         XCTAssertEqual(CommandParser.parse("/files Drop Box "), .command(.files("Drop Box")))
     }
 
+    func testTheNameOfATransferIsCompletedAfterCancel() {
+        let complete = { (line: String) in
+            Completion.tab(text: line, cursor: line.count, nicks: { _, _ in nil },
+                           transfers: { prefix in ["big.bin", "My film.mov"].filter { $0.lowercased().hasPrefix(prefix.lowercased()) } })?.text
+        }
+        XCTAssertEqual(complete("/cancel bi"), "/cancel big.bin ")
+        XCTAssertEqual(complete("/cancel my"), "/cancel \"My film.mov\" ")
+        XCTAssertNil(complete("/cancel zz"))
+        XCTAssertNil(complete("/cancel "))
+    }
+
     func testTheSecondArgumentOfGetIsLeftAlone() {
         XCTAssertNil(complete("/get \"My File.pdf\" re"))
         XCTAssertNil(complete("/get readme.md re"))

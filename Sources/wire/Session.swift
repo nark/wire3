@@ -583,6 +583,8 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
             transfers.download(remote: remote, local: local, expectedSize: size)
         case .upload(let local, let remoteDirectory):
             transfers.upload(local: local, remoteDirectory: remoteDirectory)
+        case .cancelTransfer(let id):
+            transfers.cancel(id)
         case .reconnect:
             reconnectNow()
         case .saveBookmark, .listBookmarks, .quit, .sleep, .waitTransfers:

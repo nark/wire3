@@ -160,6 +160,37 @@ extension Engine {
         }
     }
 
+    func cancelTransfers(_ argument: String?) {
+        let active = transfers.filter { $0.isActive }
+        guard !active.isEmpty else {
+            fail("No transfer is running or waiting.")
+            return
+        }
+        var chosen = active
+        if let argument, argument.lowercased() != "all" {
+            chosen = active.filter { "\($0.id)" == argument }
+            if chosen.isEmpty { chosen = active.filter { $0.name == argument } }
+            if chosen.isEmpty { chosen = active.filter { $0.name.lowercased() == argument.lowercased() } }
+            guard !chosen.isEmpty else {
+                fail("No transfer running or waiting is called \"\(argument)\". /cancel alone lists them.")
+                return
+            }
+        }
+        // Several, and nothing said that it was meant.
+        guard chosen.count == 1 || argument?.lowercased() == "all" else {
+            info("Several transfers are running or waiting. /cancel <number> stops one, /cancel all stops them:")
+            for transfer in chosen { info(TextWidth.padLeft("\(transfer.id)", to: 4) + "  " + transfer.summary) }
+            return
+        }
+        for transfer in chosen { send(.cancelTransfer(transfer.id)) }
+    }
+
+    /// Names of the transfers that can be cancelled.
+    public func transferCompletions(for prefix: String) -> [String] {
+        let lowered = prefix.lowercased()
+        return transfers.filter { $0.isActive && $0.name.lowercased().hasPrefix(lowered) }.map { $0.name }
+    }
+
     /// Part of `run`: returns false when the command is not one of its own.
     func runGeneral(_ command: Command) -> Bool {
         switch command {
@@ -173,6 +204,8 @@ extension Engine {
         case .transfers:
             if transfers.isEmpty { info("No transfer in this session.") }
             for transfer in transfers { info(transfer.summary) }
+        case .cancel(let argument):
+            cancelTransfers(argument)
         case .bookmarks:
             send(.listBookmarks)
         case .bookmark(let name):

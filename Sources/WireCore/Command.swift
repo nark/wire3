@@ -30,6 +30,7 @@ public enum Command: Equatable {
     case get(remote: String, local: String?)
     case put(local: String, remote: String?)
     case transfers
+    case cancel(String?)
     case window(String)
     case nextMention
     case nextWindow
@@ -92,6 +93,8 @@ public enum CommandParser {
         CommandHelp(name: "put", aliases: ["upload"], usage: "/put <local path> [remote folder]",
                     summary: "Upload a file to the current folder (resumes when the server can)"),
         CommandHelp(name: "transfers", aliases: [], usage: "/transfers", summary: "List the transfers of this session"),
+        CommandHelp(name: "cancel", aliases: [], usage: "/cancel [number, file name or all]",
+                    summary: "Stop a transfer, running or waiting; what is done is kept, to be resumed"),
         CommandHelp(name: "win", aliases: ["w", "view"], usage: "/win <number or name>", summary: "Show another view (also Alt-1..9, Ctrl-N, Ctrl-P)"),
         CommandHelp(name: "mention", aliases: ["mentions"], usage: "/mention", summary: "Go to the next message that names you (also Ctrl-G)"),
         CommandHelp(name: "next", aliases: [], usage: "/next", summary: "Show the next view"),
@@ -205,6 +208,7 @@ public enum CommandParser {
             guard let local = first else { return usage }
             return .command(.put(local: local, remote: remainder.isEmpty ? nil : unquote(remainder)))
         case "transfers": return .command(.transfers)
+        case "cancel": return .command(.cancel(argument.map(unquote)))
         default:
             return nil
         }

@@ -119,7 +119,8 @@ final class Interface {
                 tab = again
             } else {
                 tab = Completion.tab(text: editor.text, cursor: editor.cursor, nicks: { engine.nickCompletion(text: $0, cursor: $1) },
-                                     paths: { engine.fileCompletions(for: $0) })
+                                     paths: { engine.fileCompletions(for: $0) },
+                                     transfers: { engine.transferCompletions(for: $0) })
             }
             if let tab { editor.setText(tab.text, cursor: tab.cursor) }
         case .escape:

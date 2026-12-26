@@ -180,6 +180,8 @@ public struct TransferProgress: Equatable {
         case running
         case finished
         case failed(String)
+        /// Stopped by the user.
+        case cancelled
     }
 
     public var id: Int
@@ -211,7 +213,7 @@ public struct TransferProgress: Equatable {
     public var isActive: Bool {
         switch state {
         case .starting, .queued, .running: return true
-        case .finished, .failed: return false
+        case .finished, .failed, .cancelled: return false
         }
     }
 
@@ -233,6 +235,11 @@ public struct TransferProgress: Equatable {
             return "\(verb) \(name): done, \(Format.bytes(total))\(resumed) -> \(destination)"
         case .failed(let reason):
             return "\(verb) \(name): failed: \(reason)"
+        case .cancelled:
+            guard done > 0 else { return "\(verb) \(name): cancelled before it began" }
+            // What was sent is not all written on the other side: only the server knows where it stopped.
+            let place = direction == .download ? " at \(Format.bytes(done)) of \(Format.bytes(total))" : ""
+            return "\(verb) \(name): cancelled\(place); /\(verb) again resumes it"
         }
     }
 }
@@ -315,6 +322,7 @@ public enum Request: Equatable {
     case getUserInfo(UInt32)
     case download(remote: String, local: String?, size: UInt64?)
     case upload(local: String, remoteDirectory: String)
+    case cancelTransfer(Int)
     case saveBookmark(String)
     case listBookmarks
     case reconnect
