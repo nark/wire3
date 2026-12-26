@@ -78,7 +78,7 @@ extension Engine {
 
     /// Something of somebody else on the boards. Returns true, and remembers it, when it names the user.
     func markPost(in thread: String, board: String, by nick: String, text: String,
-                    summary: ThreadSummary? = nil, isOnScreen: Bool = false) -> Bool {
+                  summary: ThreadSummary? = nil, isOnScreen: Bool = false) -> Bool {
         guard postNamesUser(text, by: nick) else { return false }
         // On screen the thread is read again, and its new post is then a line that names the user.
         if isOnScreen { newMentionsInThread += 1 } else { remember(newMentionID(), at: .thread(id: thread, board: board, summary: summary)) }

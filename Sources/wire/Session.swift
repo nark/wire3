@@ -44,8 +44,16 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     private var loginError: String?
     /// Requests wire makes on its own at login: a refusal of one of them is not the user's concern.
     private var quietTransactions: Set<UInt32> = []
+    private struct FileQuery {
+        let transaction: UInt32
+        let number: Int
+        let query: String
+        let folder: String?
+        var received = 0
+        var kept = 0
+    }
     /// The search being answered, known by the transaction of its request. The answer of an older one is left out.
-    private var search: (transaction: UInt32, number: Int, query: String, folder: String?, received: Int, kept: Int)?
+    private var search: FileQuery?
     private(set) lazy var transfers = TransferManager(session: self)
 
     /// Called on the main queue when the connection is given up for good.
@@ -574,7 +582,7 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         case .search(let number, let query, let folder):
             // The folder is known since 3.5. Earlier servers read the message without it, and search everywhere.
             let fields: [(String, Any)] = [("wired.file.query", query)] + (folder.map { [("wired.file.path", $0)] } ?? [])
-            search = message("wired.file.search", fields).map { ($0, number, query, folder, 0, 0) }
+            search = message("wired.file.search", fields).map { FileQuery(transaction: $0, number: number, query: query, folder: folder) }
         case .getFileInfo(let path):
             message("wired.file.get_info", [("wired.file.path", path)])
         case .getUserInfo(let id):

@@ -388,7 +388,8 @@ extension Engine {
         for (index, entry) in entries.enumerated() { lines.append(fileLine(index + 1, entry, name: entry.path)) }
         lines.append(Line(.text, ""))
         let count = entries.count == 1 ? "1 result. " : entries.isEmpty ? "" : "\(entries.count) results. "
-        lines.append(Line(.text, count + (entries.isEmpty ? "" : "Type a number to open; /get <number> downloads; ") + "/files goes back to \(clean(directory))."))
+        let hint = entries.isEmpty ? "" : "Type a number to open; /get <number> downloads; "
+        lines.append(Line(.text, count + hint + "/files goes back to \(clean(directory))."))
         page(buffer(.files), lines)
     }
 
