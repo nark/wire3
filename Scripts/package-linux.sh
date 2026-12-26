@@ -149,7 +149,7 @@ here="$(cd "$(dirname "$self")/.." && pwd)"
 libraries="$here/lib/wire"
 '"$FIND_LIBRARIES"'
 exec "$here/lib/wire/wire-bin" "$@"'
-cp "$ROOT_DIR/README.md" "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_LICENSES.txt" "$ROOT_DIR/CHANGELOG.md" "$TAR_STAGE/"
+cp "$ROOT_DIR/README.md" "$ROOT_DIR/LICENSE" "$ROOT_DIR/NOTICE" "$ROOT_DIR/THIRD_PARTY_LICENSES.txt" "$ROOT_DIR/CHANGELOG.md" "$TAR_STAGE/"
 "$TAR_STAGE/bin/wire" --version
 tar -C "$WORK_DIR" -czf "$OUT_DIR/$TAR_NAME.tar.gz" "$TAR_NAME"
 
@@ -164,7 +164,7 @@ stage "$DEB_STAGE/usr" "$SYSTEM_LAUNCHER"
 mkdir -p "$DEB_STAGE/DEBIAN" "$DEB_STAGE/usr/share/doc/wire"
 cp "$ROOT_DIR/README.md" "$ROOT_DIR/THIRD_PARTY_LICENSES.txt" "$ROOT_DIR/CHANGELOG.md" "$DEB_STAGE/usr/share/doc/wire/"
 # copyright holds everything: it is the one file a system set up without documentation keeps.
-{ cat "$ROOT_DIR/LICENSE"; echo; echo; cat "$ROOT_DIR/THIRD_PARTY_LICENSES.txt"; } > "$DEB_STAGE/usr/share/doc/wire/copyright"
+{ cat "$ROOT_DIR/LICENSE"; echo; echo; cat "$ROOT_DIR/NOTICE"; echo; echo; cat "$ROOT_DIR/THIRD_PARTY_LICENSES.txt"; } > "$DEB_STAGE/usr/share/doc/wire/copyright"
 
 printf '%s\n' \
     "Package: wire" \
@@ -213,7 +213,7 @@ if [[ "$RPM_ENABLE" == "1" ]]; then
         "$RPMBUILD_DIR/SOURCES" "$RPMBUILD_DIR/SPECS"
     stage "$RPM_ROOT/usr" "$SYSTEM_LAUNCHER"
     mkdir -p "$RPM_ROOT/usr/share/licenses/wire"
-    install -m 0644 "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_LICENSES.txt" "$RPM_ROOT/usr/share/licenses/wire/"
+    install -m 0644 "$ROOT_DIR/LICENSE" "$ROOT_DIR/NOTICE" "$ROOT_DIR/THIRD_PARTY_LICENSES.txt" "$RPM_ROOT/usr/share/licenses/wire/"
     tar -C "$RPM_ROOT" -czf "$RPMBUILD_DIR/SOURCES/rootfs.tar.gz" .
 
     # The libraries of the package are its own business: announced to the system, another
