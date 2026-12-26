@@ -44,6 +44,8 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     private var loginError: String?
     /// Requests wire makes on its own at login: a refusal of one of them is not the user's concern.
     private var quietTransactions: Set<UInt32> = []
+    /// The search being answered, known by the transaction of its request. The answer of an older one is left out.
+    private var search: (transaction: UInt32, number: Int, query: String, folder: String?, received: Int, kept: Int)?
     private(set) lazy var transfers = TransferManager(session: self)
 
     /// Called on the main queue when the connection is given up for good.
@@ -242,6 +244,7 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         isOnline = true
         everConnected = true
         quietTransactions.removeAll()
+        search = nil
         backoff.reset()
         var summary = Session.summary(connection.serverInfo)
         summary.keyExchange = connection.usesPostQuantumKeyExchange
@@ -418,14 +421,23 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
 
         case "wired.file.file_list":
             guard let path = message.string(forField: "wired.file.path") else { return [] }
-            return [.fileList(FileEntry(path: path,
-                                        kind: Session.fileKind(message.enumeration(forField: "wired.file.type")),
-                                        size: message.uint64(forField: "wired.file.data_size") ?? 0,
-                                        itemCount: message.uint32(forField: "wired.file.directory_count") ?? 0,
-                                        modified: message.date(forField: "wired.file.modification_time")))]
+            return [.fileList(fileEntry(message, path: path))]
         case "wired.file.file_list.done":
             return [.fileListDone(path: message.string(forField: "wired.file.path") ?? "/",
                                   available: message.uint64(forField: "wired.file.available") ?? 0)]
+        case "wired.file.search_list":
+            guard let current = search, message.uint32(forField: "wired.transaction") == current.transaction,
+                  let path = message.string(forField: "wired.file.path") else { return [] }
+            search?.received += 1
+            // A server before beta 29 does not know of folders, and searches everywhere.
+            guard FileSearch.keeps(path, query: current.query, in: current.folder) else { return [] }
+            search?.kept += 1
+            return [.fileFound(search: current.number, fileEntry(message, path: path))]
+        case "wired.file.search_list.done":
+            guard let done = search, message.uint32(forField: "wired.transaction") == done.transaction else { return [] }
+            search = nil
+            let limit: SearchLimit? = done.received < FileSearch.maximumResults ? nil : done.received == done.kept ? .reached : .reachedElsewhere
+            return [.searchDone(search: done.number, limit: limit)]
         case "wired.file.info":
             return [.fileInfo(fileDetails(message))]
         case "wired.user.info":
@@ -433,6 +445,14 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         default:
             return nil
         }
+    }
+
+    private func fileEntry(_ message: P7Message, path: String) -> FileEntry {
+        FileEntry(path: path,
+                  kind: Session.fileKind(message.enumeration(forField: "wired.file.type")),
+                  size: message.uint64(forField: "wired.file.data_size") ?? 0,
+                  itemCount: message.uint32(forField: "wired.file.directory_count") ?? 0,
+                  modified: message.date(forField: "wired.file.modification_time"))
     }
 
     /// The names of the files attached to a message.
@@ -501,12 +521,15 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     /// Sends what the engine asks for. Returns false for a request that is not the
     /// network's to handle.
     func perform(_ request: Request) -> Bool {
-        func message(_ name: String, _ fields: [(String, Any)] = [], quiet: Bool = false) {
-            guard let connection, connection.isConnected() else { return }
+        @discardableResult
+        func message(_ name: String, _ fields: [(String, Any)] = [], quiet: Bool = false) -> UInt32? {
+            guard let connection, connection.isConnected() else { return nil }
             let message = P7Message(withName: name, spec: spec)
             for (field, value) in fields { message.addParameter(field: field, value: value) }
             _ = connection.send(message: message)
-            if quiet, let transaction = message.uint32(forField: "wired.transaction") { quietTransactions.insert(transaction) }
+            let transaction = message.uint32(forField: "wired.transaction")
+            if quiet, let transaction { quietTransactions.insert(transaction) }
+            return transaction
         }
 
         switch request {
@@ -548,6 +571,10 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
             message("wired.board.add_post", [("wired.board.thread", thread), ("wired.board.subject", subject), ("wired.board.text", text)])
         case .listDirectory(let path):
             message("wired.file.list_directory", [("wired.file.path", path)])
+        case .search(let number, let query, let folder):
+            // The folder is known since 3.5. Earlier servers read the message without it, and search everywhere.
+            let fields: [(String, Any)] = [("wired.file.query", query)] + (folder.map { [("wired.file.path", $0)] } ?? [])
+            search = message("wired.file.search", fields).map { ($0, number, query, folder, 0, 0) }
         case .getFileInfo(let path):
             message("wired.file.get_info", [("wired.file.path", path)])
         case .getUserInfo(let id):

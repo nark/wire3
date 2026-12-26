@@ -25,6 +25,7 @@ public enum Command: Equatable {
     case files(String?)
     case changeDirectory(String)
     case fileInfo(String)
+    case search(folder: String?, query: String)
     case serverInfo
     case get(remote: String, local: String?)
     case put(local: String, remote: String?)
@@ -84,6 +85,8 @@ public enum CommandParser {
                     summary: "Start a new thread with the content of a text file"),
         CommandHelp(name: "files", aliases: ["ls", "f"], usage: "/files [path or number]", summary: "Show the files view and list a folder"),
         CommandHelp(name: "cd", aliases: [], usage: "/cd <path, number or ..>", summary: "Go to a folder and list it"),
+        CommandHelp(name: "search", aliases: ["find"], usage: "/search [folder] <words>",
+                    summary: "Search files by name: everywhere, or under a folder (. for the one shown, /path or ./path)"),
         CommandHelp(name: "info", aliases: ["stat"], usage: "/info [path or number]", summary: "Server information, or details of a file"),
         CommandHelp(name: "get", aliases: ["download"], usage: "/get <path or number> [local path]", summary: "Download a file (resumes a partial download)"),
         CommandHelp(name: "put", aliases: ["upload"], usage: "/put <local path> [remote folder]",
@@ -186,6 +189,10 @@ public enum CommandParser {
         case "cd":
             guard let argument else { return usage }
             return .command(.changeDirectory(unquote(argument)))
+        case "search":
+            let (folder, query) = searchArguments(rest)
+            guard !query.isEmpty else { return usage }
+            return .command(.search(folder: folder, query: query))
         case "info":
             guard let argument else { return .command(.serverInfo) }
             return .command(.fileInfo(unquote(argument)))
@@ -225,6 +232,16 @@ public enum CommandParser {
         default:
             return nil
         }
+    }
+
+    /// A folder first, when what is typed looks like a path: `.`, `..`, or something that begins with `/`,
+    /// `./` or `../`. A number would be ambiguous, and a name alone is a word to search.
+    static func searchArguments(_ text: String) -> (folder: String?, query: String) {
+        let (first, remainder) = firstArgument(text)
+        guard let first, first == "." || first == ".." || first.hasPrefix("/") || first.hasPrefix("./") || first.hasPrefix("../") else {
+            return (nil, unquote(text))
+        }
+        return (first, unquote(remainder))
     }
 
     /// The first argument of `text` and what follows it. The argument may be written between

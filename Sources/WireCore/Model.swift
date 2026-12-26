@@ -148,6 +148,14 @@ public struct FileEntry: Equatable {
     public var name: String { Format.lastComponent(path) }
 }
 
+/// A search the server did not give the whole answer of.
+public enum SearchLimit: Equatable {
+    /// It holds the most a server gives.
+    case reached
+    /// The same, from an older server that searched everywhere: the rest of the folder may be missing.
+    case reachedElsewhere
+}
+
 /// The lines of a `wired.file.info` or `wired.user.info` answer, already as label and value.
 public struct Details: Equatable {
     public var title: String
@@ -272,6 +280,9 @@ public enum ServerEvent: Equatable {
 
     case fileList(FileEntry)
     case fileListDone(path: String, available: UInt64)
+    /// Something found by the search of that number.
+    case fileFound(search: Int, FileEntry)
+    case searchDone(search: Int, limit: SearchLimit?)
     case fileInfo(Details)
     case userInfo(Details)
 
@@ -298,6 +309,8 @@ public enum Request: Equatable {
     case addThread(board: String, subject: String, text: String)
     case addPost(thread: String, subject: String, text: String)
     case listDirectory(String)
+    /// `folder` is nil for the whole server.
+    case search(Int, query: String, folder: String?)
     case getFileInfo(String)
     case getUserInfo(UInt32)
     case download(remote: String, local: String?, size: UInt64?)

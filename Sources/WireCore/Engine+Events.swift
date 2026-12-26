@@ -356,6 +356,38 @@ extension Engine {
         mentions.filter { $0.isLine(of: target) }.count
     }
 
+    private func fileLine(_ number: Int, _ entry: FileEntry, name: String) -> Line {
+        let size = entry.kind.isFolder
+            ? (entry.itemCount == 1 ? "1 item" : "\(entry.itemCount) items")
+            : Format.bytes(entry.size)
+        return Line(.text, TextWidth.padLeft("\(number)", to: 4) + "  "
+            + TextWidth.pad(entry.kind.label, to: 7, marker: false) + " "
+            + TextWidth.padLeft(size, to: 10) + "  "
+            + clean(name) + (entry.kind.isFolder ? "/" : ""))
+    }
+
+    private func showSearch(_ search: Search, limit: SearchLimit?) {
+        pendingSearch = nil
+        shownSearch = search
+        entries = pendingEntries.sorted { $0.path.lowercased() < $1.path.lowercased() }
+        pendingEntries = []
+        var lines = [Line(.heading, "Search: " + search.text)]
+        if entries.isEmpty { lines.append(Line(.text, "  (nothing found)")) }
+        for (index, entry) in entries.enumerated() { lines.append(fileLine(index + 1, entry, name: entry.path)) }
+        lines.append(Line(.text, ""))
+        switch limit {
+        case .reached:
+            lines.append(Line(.error, "Incomplete: the server gives 1000 results at most. Say more, or search in a folder."))
+        case .reachedElsewhere:
+            lines.append(Line(.error, "Incomplete: this server searches everywhere and gives 1000 results at most. Some of this folder may be missing."))
+        case nil:
+            break
+        }
+        let count = entries.count == 1 ? "1 result. " : entries.isEmpty ? "" : "\(entries.count) results. "
+        lines.append(Line(.text, count + (entries.isEmpty ? "" : "Type a number to open; /get <number> downloads; ") + "/files goes back to \(clean(directory))."))
+        page(buffer(.files), lines)
+    }
+
     /// Part of `receive`: returns false when the event is not one of its own.
     func receiveFiles(_ event: ServerEvent) -> Bool {
         switch event {
@@ -363,24 +395,24 @@ extension Engine {
             pendingEntries.append(entry)
         case .fileListDone(let path, let available):
             hasListedFiles = true
+            // Asked for before a search that came since: the search is what is wanted.
+            guard pendingSearch == nil else { return true }
+            shownSearch = nil
             directory = path.isEmpty ? "/" : path
             entries = pendingEntries.sorted { $0.name.lowercased() < $1.name.lowercased() }
             pendingEntries = []
             var lines = [Line(.heading, "Files: \(clean(directory))")]
             if entries.isEmpty { lines.append(Line(.text, "  (empty)")) }
-            for (index, entry) in entries.enumerated() {
-                let size = entry.kind.isFolder
-                    ? (entry.itemCount == 1 ? "1 item" : "\(entry.itemCount) items")
-                    : Format.bytes(entry.size)
-                lines.append(Line(.text, TextWidth.padLeft("\(index + 1)", to: 4) + "  "
-                    + TextWidth.pad(entry.kind.label, to: 7, marker: false) + " "
-                    + TextWidth.padLeft(size, to: 10) + "  "
-                    + clean(entry.name) + (entry.kind.isFolder ? "/" : "")))
-            }
+            for (index, entry) in entries.enumerated() { lines.append(fileLine(index + 1, entry, name: entry.name)) }
             lines.append(Line(.text, ""))
             let room = available >= 1024 ? "\(Format.bytes(available)) available. " : ""
             lines.append(Line(.text, "\(room)Type a number to open; /get <number> downloads; /cd .. goes up; /put <local file> uploads here."))
             page(buffer(.files), lines)
+        case .fileFound(let number, let entry):
+            if number == lastSearch, pendingSearch != nil { pendingEntries.append(entry) }
+        case .searchDone(let number, let limit):
+            guard number == lastSearch, let search = pendingSearch else { return true }
+            showSearch(search, limit: limit)
         case .fileInfo(let details):
             show(details, in: buffer(.files))
         case .userInfo(let details):

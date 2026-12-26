@@ -377,10 +377,20 @@ extension Engine {
             show(buffer(.files))
             guard requireOnline() else { return true }
             pendingEntries = []
+            pendingSearch = nil
             hasAskedForFiles = true
             send(.listDirectory(remotePath(for: argument)))
         case .changeDirectory(let argument):
             run(.files(argument))
+        case .search(let folder, let query):
+            show(buffer(.files))
+            guard requireOnline() else { return true }
+            let path = folder.map { Format.remotePath($0, relativeTo: directory) }
+            let search = Search(query: query, folder: path == "/" ? nil : path)
+            pendingSearch = search
+            pendingEntries = []
+            lastSearch += 1
+            send(.search(lastSearch, query: search.query, folder: search.folder))
         case .fileInfo(let argument):
             guard requireOnline() else { return true }
             send(.getFileInfo(remotePath(for: argument)))

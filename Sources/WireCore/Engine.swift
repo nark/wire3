@@ -60,6 +60,18 @@ public final class Engine {
 
     var hasListedFiles = false
 
+    struct Search: Equatable {
+        var query: String
+        var folder: String?
+
+        var text: String { "\"\(query)\"" + (folder.map { " in \($0) and its subfolders" } ?? " on the whole server") }
+    }
+    /// What the files view shows the result of; nil for a folder.
+    var shownSearch: Search?
+    /// The one the server is answering. An older one has no say any more.
+    var pendingSearch: Search?
+    var lastSearch = 0
+
     /// When true, the boards and the files are listed when their view is first shown. Batch mode leaves
     /// it false: a script gets what it asks for.
     public var loadsPages = false
@@ -266,6 +278,8 @@ public final class Engine {
     /// Files and folders of the folder shown whose name begins with `prefix`. Only what was
     /// already listed is offered: Tab asks nothing to the server.
     public func fileCompletions(for prefix: String) -> [PathCandidate] {
+        // What a search finds lies in many folders: a name alone would not lead to it.
+        guard shownSearch == nil else { return [] }
         let lowered = prefix.lowercased()
         return entries
             .map { PathCandidate(name: Format.lastComponent($0.path), isFolder: $0.kind.isFolder) }
@@ -350,6 +364,7 @@ public final class Engine {
         case .boards:
             return "\(name) | boards"
         case .files:
+            if let shownSearch { return "\(name) | search: \(clean(shownSearch.text))" }
             return "\(name) | files: \(clean(directory))"
         }
     }

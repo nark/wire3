@@ -100,6 +100,8 @@ public enum Completion {
                 return completeNickArgument(head: head, typed: typed, rest: rest, nicks: nicks)
             }
         }
+        // The words of a search are looked for as they are.
+        guard entry.name != "search" else { return nil }
         return completeText(text, cursor: cursor, nicks: nicks)
     }
 

@@ -431,6 +431,7 @@ final class TabCompletionTests: XCTestCase {
         XCTAssertNil(complete("/join pu"))
         XCTAssertEqual(complete("/topic welcome bi"), "/topic welcome Bip ")
         XCTAssertNil(complete("/nosuch bi"))
+        XCTAssertNil(complete("/search bi"))
     }
 }
 
