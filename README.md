@@ -448,4 +448,4 @@ prints the name of every message received on standard error.
 
 ## License
 
-BSD license; see [LICENSE](LICENSE).
+BSD 2-Clause license, free for personal and commercial use; see [LICENSE](LICENSE).

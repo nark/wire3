@@ -174,7 +174,7 @@ def main():
         fail("; ".join(problems))
 
     shutil.copy2(os.path.join(checkouts, "WiredSwift", "Sources", "WiredSwift", "Resources", "wired.xml"), options.out)
-    for name in ("LICENSE", "THIRD_PARTY_LICENSES.txt", "README.md", "CHANGELOG.md"):
+    for name in ("LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt", "README.md", "CHANGELOG.md"):
         shutil.copy2(os.path.join(root, name), options.out)
     shutil.copytree(os.path.join(root, RUNTIME_LICENCES), os.path.join(options.out, "licenses"))
 
