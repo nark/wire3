@@ -17,7 +17,8 @@ let package = Package(
         .executable(name: "wire", targets: ["wire"])
     ],
     dependencies: [
-        .package(url: "https://github.com/nark/WiredSwift", .branch("main"))
+        // Local checkout of feat/shared-links, for WiredLink: put back the GitHub main branch before a release.
+        .package(path: "../WiredSwift")
     ],
     targets: [
         // Everything that needs neither a terminal nor a network: parsing, editing,
@@ -37,8 +38,10 @@ let package = Package(
         ),
         .testTarget(
             name: "WireCoreTests",
-            dependencies: ["WireCore"] + fileProtection,
-            path: "Tests/WireCoreTests"
+            // The library too, to hold the shared rule of links (WiredLink) to its own cases.
+            dependencies: ["WireCore", .product(name: "WiredSwift", package: "WiredSwift")],
+            path: "Tests/WireCoreTests",
+            resources: [.copy("Fixtures")]
         )
     ]
 )
