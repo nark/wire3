@@ -94,6 +94,22 @@ public final class Engine {
     var isReadingAgain = false
     /// Who wrote in the thread shown, in the order of the posts.
     var threadWriters: [String] = []
+    /// The uuids of the posts of the thread shown, by their number on the page; the first is the thread.
+    var shownPosts: [String?] = []
+
+    /// The shared rule of links, the same for all the clients.
+    public var linkRule = LinkRule.none
+    /// "host" or "host:port" (when not 4871): the server named in a link given outside Wired.
+    public var linkServer: String?
+    /// What was shared in the chats and conversations, by number.
+    var sharedItems: [SharedItem] = []
+    /// The chat or conversation shown last: where /chat says things when the view shown is another.
+    var lastTalk: Buffer.Kind?
+    /// A post to bring on screen once its thread is shown, and a file once its folder is listed.
+    var postToReveal: String?
+    var fileToReveal: String?
+    /// The thread to open is one that was shared, not one that names the user.
+    var openingShared = false
 
     // MARK: Outputs
 
@@ -178,6 +194,10 @@ public final class Engine {
     private func select(_ index: Int) {
         currentIndex = index
         current.unread = 0
+        switch current.kind {
+        case .chat, .conversation: lastTalk = current.kind
+        default: break
+        }
         // The thread left open is on screen again.
         if current.kind == .boards, case .thread(let id) = boardsPage { mentions.removeAll { $0.isThread(id) } }
         onChange?()
@@ -207,7 +227,8 @@ public final class Engine {
         if line.time == nil, line.kind != .text, line.kind != .heading { line.time = clock() }
         target.append(line)
         if target.lines.count >= Buffer.lineLimit { forgetLostMentions(in: target) }
-        if target !== current, line.kind == .say || line.kind == .action { target.unread += 1 }
+        // The second row of something shared is not another message.
+        if target !== current, line.kind == .say || line.kind == .action, line.shared?.row != 1 { target.unread += 1 }
         onLine?(target, line)
         onChange?()
     }

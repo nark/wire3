@@ -4,6 +4,7 @@ An interactive terminal client for the **Wired 3** protocol, written in portable
 
 - Public chats, private messages, boards, file browsing and search, downloads and uploads with resume
 - Messages that name you stand out, and nicknames are completed after `@`
+- Chat about a thread, a post, a file or a folder: `/chat` says its title and its link, and every client shows it as a short block that opens it
 - Full-screen interface drawn with plain ANSI sequences: no curses, no third-party interface library
 - Works in a plain 80x24 terminal, over SSH, in tmux or screen; follows window resizes
 - Server identity checked at every connection (trust on first use), post-quantum key exchange when the server offers it
@@ -27,6 +28,7 @@ wire is part of the Wired 3 suite, with [WiredSwift](https://github.com/nark/Wir
    - [Commands](#commands)
    - [Boards](#boards)
    - [Files and Transfers](#files-and-transfers)
+   - [Chat About Something](#chat-about-something)
 6. [Configuration Files](#configuration-files)
    - [Bookmarks](#bookmarks)
    - [Known Servers](#known-servers)
@@ -199,6 +201,7 @@ There is one view for the server messages, one per chat joined, one per person y
 | `Up`, `Down` | Previous and next line of the history |
 | `Tab` | Complete a command, a nickname or a file name; again, the next nickname |
 | `Ctrl-G` | Go to the next message that names you |
+| `Ctrl-O` | Open the last thing shared in the view shown (see [Chat About Something](#chat-about-something)) |
 | `PgUp`, `PgDn` | Scroll the conversation |
 | `Ctrl-N`, `Ctrl-P` | Next and previous view |
 | `Alt-1` … `Alt-9` | Go to a view by its number |
@@ -252,6 +255,9 @@ A message that holds your nickname, with or without `@`, has an `@` in front of 
 | `/put <local path> [remote folder]` | Upload a file |
 | `/transfers` | The transfers of the session |
 | `/cancel [number, file name or all]` | Stop a transfer, running or waiting |
+| `/chat [what] [\| #room or @nick] [\| comment]` | Chat about a thread, a post, a file or a folder |
+| `/link [what]` | Print the link of a thread, a post, a file or a folder |
+| `/open [number or link] [get]` | Open what was shared in a chat: the thread, the file in its folder; `get` downloads a file |
 | `/mention` | Go to the next message that names you |
 | `/win <number or name>`, `/next`, `/prev` | Change view |
 | `/close` | Close the view shown |
@@ -272,6 +278,8 @@ Most commands have short forms (`/j`, `/m`, `/b`, `/ls`, `/q`…): `/help` shows
 
 starts a thread.
 
+The posts of a thread have numbers, the thread itself being 1: `/chat 3` talks about the third post, `/chat` about the thread.
+
 ### Files and Transfers
 
 `/files` lists the root folder; a number alone opens a folder or shows the information of a file. `/get 3` downloads the third entry, `/put notes.txt` uploads into the folder shown.
@@ -286,6 +294,37 @@ starts a thread.
 `/search annual report` looks for files and folders on the whole server. A folder before the words limits the search to what is under it, at any depth: `/search . report` in the folder shown, `/search ./Old report` or `/search /Docs report` in another one; quote a folder that has spaces. The results have numbers, to open or to `/get`, and `/files` goes back to the folder that was shown.
 
 A server gives 1000 results at most, and wire says so when it is reached. A server older than 3.0 beta 29 searches everywhere: wire leaves out what is not in the folder, and warns you when some of it may be missing.
+
+### Chat About Something
+
+`/chat` talks about a thread, a post, a file or a folder in a chat or a private message. Nothing is copied: the message carries its title and a link, and each reader sees it according to their own rights. It is the « Chat » of the other Wired clients (« Discuter » in French, « Chatten » in German).
+
+What to talk about:
+
+- In the boards view: nothing for the thread being read, or the number of a post (`/chat 2`); in a list of threads, the number of one.
+- In the files view: the number of a file or a folder of the list, or nothing for the folder shown.
+- Anywhere: a path of the server (`/chat /Docs/report.pdf`), a link (`wired3:///...`), or, in a chat or a conversation, the number of something already shared there.
+
+Where it goes: the chat or the conversation shown; from the boards or the files, the one shown last (the public chat at first). `#room` names another chat you are in, `@nick` sends it as a private message. A comment goes after another `|`; a comment that begins with `#` or `@` takes an empty place: `/chat 2 || @Ana look`. The view it went to is then shown.
+
+```
+/chat                                  the thread being read, in the chat shown last
+/chat 3 | @Ana | the plan for Sunday   post 3, as a private message to Ana
+/chat 2 | #Back Room                   entry 2 of the files view, in the room "Back Room"
+```
+
+What is said is the comment, if there is one, then a line `<title> — <link>`. In the chat view such a line is shown as a block of two rows: its number, its kind and its title, then what the server says of it — the board, who wrote it, when and the number of replies for a thread or a post; the size or the number of items and the folder for a file or a folder; « This post no longer exists », « This file no longer exists », or « Content not available » when you may not read the board or see the file.
+
+```
+21:05 <Ana> [1] thread: Plans for 2027
+                Welcome · Thread by Ana · 2026-12-28 19:44 · 3 replies · /open 1
+21:06 <Bip> [2] file: report.pdf
+                1.5 MB · /Docs · /open 2, /open 2 get
+```
+
+`/open 1` opens it: the thread in the boards view, at the post shared; a file in the files view, its folder listed and its number given; a folder, listed. `/open 2 get` downloads a file. `Ctrl-O` opens the last thing shared in the view shown. The same link keeps the same number for the whole session.
+
+`/link` prints the link of what it is given, with the server in it (and the port when it is not 4871), to be pasted outside Wired: `wired3://chat.example.org/Docs/report.pdf`. A link to another server than the one it was said on stays text, as a link inside a sentence does.
 
 ---
 
@@ -360,12 +399,15 @@ Every line starts with the view it belongs to, between brackets: `[server]`, `[#
 | `-- text` | Information |
 | `!! text` | An error |
 | `== text` | A heading |
+| `=> number kind link` | Something shared: given after the line that shares it |
 
 Things to know:
 
 - Commands start once the login is complete and the first chat is joined. If that does not happen within 60 seconds, wire exits with status 2.
 - A message that names you gives its usual line, unchanged, then one that begins with `@@`, with its whole text: `[#Public Chat] @@ <Ada> guest, are you there?`. On the boards: `[boards] @@ <Ada> subject | text`. These lines are there since 3.0 beta 29: a script that has no use for them ignores what begins with `@@`.
 - The boards and the files are listed when asked for only: `/win boards` prints nothing by itself.
+- A line that shares something (`<Ana> Plans — wired3:///?board=Welcome&thread=…`) is printed as it was said, then followed by a line `=> 1 thread wired3:///?board=…`: its number for `/open`, its kind as the link says it (`thread`, `post`, or `file` for a file or a folder), and the link. Batch mode does not ask the server about it: `/open 1` does what it does in the interface. These lines are there since 3.0 beta 31.
+- The headings of the posts of a thread begin with their number since 3.0 beta 31: `== 2  Ana, 2026-12-28 19:44`.
 - The password comes from the address, from the bookmark or from the `WIRE_PASSWORD` environment variable; nothing is asked.
 - A line without `/` is said in the view shown, as in the interface: use `/win`, `/join` or `/query` to choose it.
 - `/sleep <seconds>` pauses the reading of commands; `/wait` waits for the transfers in progress.

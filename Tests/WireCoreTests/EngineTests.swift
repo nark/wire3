@@ -316,11 +316,11 @@ final class EngineTests: XCTestCase {
             "[boards] == Old",
             "[boards] Board: Welcome",
             "[boards] ",
-            "[boards] == Ana, 2023-11-14 22:13",
+            "[boards] == 1  Ana, 2023-11-14 22:13",
             "[boards]   First post",
             "[boards]   second line",
             "[boards] ",
-            "[boards] == Bip, 2023-11-16 02:00",
+            "[boards] == 2  Bip, 2023-11-16 02:00",
             "[boards]   A reply"
         ])
         XCTAssertTrue(harness.engine.current.fromTop)

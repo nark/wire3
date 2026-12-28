@@ -59,11 +59,16 @@ extension Engine {
         }
         send(.privateMessage(userID: user.id, text: text))
         let target = buffer(.conversation(user.nick))
-        emit(Line(.say, TextWidth.sanitize(text), nick: ownNick, own: true), to: target)
+        for line in talkLines(text) {
+            var line = line
+            line.nick = ownNick
+            line.own = true
+            emit(line, to: target)
+        }
     }
 
     func run(_ command: Command) {
-        _ = runGeneral(command) || runRooms(command) || runPresence(command) || runBoards(command) || runFiles(command) || runViews(command)
+        _ = runGeneral(command) || runRooms(command) || runPresence(command) || runBoards(command) || runFiles(command) || runShared(command) || runViews(command)
     }
 
     func leave(chat id: UInt32, tellServer: Bool) {
@@ -129,6 +134,7 @@ extension Engine {
         emit(Line(.text, ""), to: target)
         emit(Line(.text, "Text without a leading / is said in the room or conversation shown; //text says /text."), to: target)
         emit(Line(.text, "Keys: PgUp/PgDn scroll, Ctrl-N/Ctrl-P or Alt-1..9 change view, Ctrl-G goes to the next message that names you, "
+            + "Ctrl-O opens the last thing shared in the view, "
             + "Tab completes a command, a nick or a file name (again: the next nick), "
             + "Ctrl-A/E/U/K/W edit the line, Up/Down recall it, Ctrl-L redraws, Ctrl-C quits.", hang: 6), to: target)
     }

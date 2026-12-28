@@ -31,6 +31,8 @@ public struct Line: Equatable {
     public var names = false
     /// The number of the mention this line is, seen once the line is on screen.
     public var mention: Int?
+    /// Something shared, shown as a short block of two rows instead of the line said.
+    public var shared: SharedMark?
 
     public init(_ kind: Kind, _ text: String, nick: String? = nil, time: Date? = nil, tint: Tint = .plain, own: Bool = false,
                 hang: Int = 0, names: Bool = false) {
@@ -46,6 +48,10 @@ public struct Line: Equatable {
 
     /// The line without time nor style, as batch mode prints it.
     public var plain: String {
+        // A script gets the line as it was said, then the number, the kind and the link on a line of their own.
+        if let shared {
+            return shared.row == 0 ? "<\(nick ?? "?")> \(shared.said)" : "=> \(shared.number) \(shared.kind) \(shared.link)"
+        }
         switch kind {
         case .say: return "<\(nick ?? "?")> \(text)"
         case .action: return "* \(nick ?? "?") \(text)"
@@ -65,6 +71,7 @@ public struct Line: Equatable {
         // A sign, not a colour alone. Bold carries it to the whole text of a message.
         if names { prefix.append(Span("@ ", Style(tint: .orange, bold: true))) }
         let said = names ? Style.bold : .plain
+        if let shared { return sharedSpans(shared, prefix: prefix) }
         switch kind {
         case .say:
             prefix.append(Span("<", .dim))
@@ -88,6 +95,27 @@ public struct Line: Equatable {
             prefix.append(Span("== ", Style(tint: .blue, bold: true)))
             return (prefix, Span(text, Style(tint: .blue, bold: true)))
         }
+    }
+}
+
+extension Line {
+    /// The block of something shared: under the nick, its number, its kind and its title; then, below,
+    /// what the server says of it. The second row keeps the place of the time and the nick, blank.
+    func sharedSpans(_ shared: SharedMark, prefix: [Span]) -> (prefix: [Span], body: Span) {
+        var prefix = prefix
+        let number = "[\(shared.number)] "
+        if kind == .say {
+            prefix.append(Span("<", .dim))
+            prefix.append(Span(nick ?? "?", Style(tint: own ? .cyan : tint, bold: true)))
+            prefix.append(Span("> ", .dim))
+        }
+        if shared.row == 0 {
+            prefix.append(Span(number, Style(tint: .blue, bold: true)))
+            prefix.append(Span(shared.shownKind + ": ", Style(tint: .blue)))
+            return (prefix, Span(text, .bold))
+        }
+        let width = prefix.reduce(0) { $0 + TextWidth.width(of: $1.text) } + TextWidth.width(of: number)
+        return ([Span(String(repeating: " ", count: width))], Span(text, Style(tint: .grey)))
     }
 }
 
@@ -146,6 +174,13 @@ public final class Buffer {
         if lines.count > Buffer.lineLimit { lines.removeFirst(lines.count - Buffer.lineLimit) }
         // A reader who scrolled back in a conversation stays where they are.
         if !fromTop, scroll > 0 { scroll += 1 }
+    }
+
+    /// Changes the lines that `change` returns true for.
+    func update(_ change: (inout Line) -> Bool) -> Bool {
+        var changed = false
+        for index in lines.indices where change(&lines[index]) { changed = true }
+        return changed
     }
 
     func removeAllLines() {

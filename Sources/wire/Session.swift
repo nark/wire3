@@ -58,6 +58,14 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
 
     /// Called on the main queue when the connection is given up for good.
     var onGiveUp: (() -> Void)?
+    /// Questions about shared things, by transaction, with what their answers have said so far.
+    private enum Resolution {
+        case threads(number: Int, board: String, thread: String, post: String?, found: ThreadSummary?)
+        case posts(number: Int, subject: String, post: String, found: Post?)
+        case info(number: Int, path: String)
+        case listing(number: Int, path: String, found: FileEntry?)
+    }
+    private var resolutions: [UInt32: Resolution] = [:]
     private(set) var isOnline = false
 
     init(spec: P7Spec, account: Account, trust: KnownServerIdentities, debug: Bool, deliver: @escaping (ServerEvent) -> Void) {
@@ -252,6 +260,7 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         isOnline = true
         everConnected = true
         quietTransactions.removeAll()
+        resolutions.removeAll()
         search = nil
         backoff.reset()
         var summary = Session.summary(connection.serverInfo)
@@ -275,12 +284,20 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         if debug { Session.dump(message) }
         if let transaction = message.uint32(forField: "wired.transaction"), quietTransactions.remove(transaction) != nil { return }
         let name = spec.error(forMessage: message)?.name ?? "wired.error"
+        if let transaction = message.uint32(forField: "wired.transaction"), let resolution = resolutions.removeValue(forKey: transaction) {
+            resolutionFailed(resolution, error: name)
+            return
+        }
         deliver(.error(name: name, text: message.string(forField: "wired.error.string") ?? ""))
     }
 
     func connectionDidReceiveMessage(connection: Connection, message: P7Message) {
         guard connection === self.connection else { return }
         if debug { Session.dump(message) }
+        if let transaction = message.uint32(forField: "wired.transaction"), resolutions[transaction] != nil {
+            resolve(message, transaction: transaction)
+            return
+        }
         for event in translate(message) { deliver(event) }
     }
 
@@ -392,7 +409,8 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
             return [.thread(id: id, text: message.string(forField: "wired.board.text") ?? "", files: Session.attachments(message))]
         case "wired.board.post_list":
             guard let id = message.uuid(forField: "wired.board.thread") else { return [] }
-            return [.post(thread: id, Post(nick: message.string(forField: "wired.user.nick") ?? "",
+            return [.post(thread: id, Post(id: message.uuid(forField: "wired.board.post"),
+                                           nick: message.string(forField: "wired.user.nick") ?? "",
                                            date: message.date(forField: "wired.board.post_date"),
                                            text: message.string(forField: "wired.board.text") ?? "",
                                            files: Session.attachments(message)))]
@@ -587,6 +605,15 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
             message("wired.file.get_info", [("wired.file.path", path)])
         case .getUserInfo(let id):
             message("wired.user.get_info", [("wired.user.id", id)])
+        case .resolveShared(let number, let target):
+            switch target {
+            case let .thread(board, thread, post):
+                guard let board else { return true }
+                ask("wired.board.get_threads", [("wired.board.board", board)],
+                    .threads(number: number, board: board, thread: thread, post: post, found: nil))
+            case .file(let path):
+                ask("wired.file.get_info", [("wired.file.path", path)], .info(number: number, path: path))
+            }
         case .download(let remote, let local, let size):
             transfers.download(remote: remote, local: local, expectedSize: size)
         case .upload(let local, let remoteDirectory):
@@ -599,6 +626,85 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
             return false
         }
         return true
+    }
+
+    // MARK: Shared things
+
+    /// Asks the server a question about a shared thing; its answers do not go to the views.
+    private func ask(_ name: String, _ fields: [(String, Any)], _ resolution: Resolution) {
+        guard let connection, connection.isConnected() else { return }
+        let message = P7Message(withName: name, spec: spec)
+        for (field, value) in fields { message.addParameter(field: field, value: value) }
+        _ = connection.send(message: message)
+        if let transaction = message.uint32(forField: "wired.transaction") { resolutions[transaction] = resolution }
+    }
+
+    private func resolve(_ message: P7Message, transaction: UInt32) {
+        guard let resolution = resolutions[transaction] else { return }
+        let name = message.name ?? ""
+        switch resolution {
+        case let .threads(number, board, thread, post, found):
+            if name == "wired.board.thread_list", message.uuid(forField: "wired.board.thread")?.uppercased() == thread.uppercased() {
+                resolutions[transaction] = .threads(number: number, board: board, thread: thread, post: post,
+                                                    found: self.thread(from: message))
+            } else if name == "wired.board.thread_list.done" {
+                resolutions[transaction] = nil
+                guard let found else { return deliver(.sharedResolved(number, .gone)) }
+                guard let post else {
+                    return deliver(.sharedResolved(number, .thread(subject: found.subject, nick: found.nick, date: found.date,
+                                                                   replies: found.replies)))
+                }
+                ask("wired.board.get_thread", [("wired.board.thread", thread)],
+                    .posts(number: number, subject: found.subject, post: post, found: nil))
+            }
+        case let .posts(number, subject, post, found):
+            if name == "wired.board.post_list", message.uuid(forField: "wired.board.post")?.uppercased() == post.uppercased() {
+                resolutions[transaction] = .posts(number: number, subject: subject, post: post,
+                                                  found: Post(nick: message.string(forField: "wired.user.nick") ?? "",
+                                                              date: message.date(forField: "wired.board.post_date"), text: ""))
+            } else if name == "wired.board.post_list.done" {
+                resolutions[transaction] = nil
+                guard let found else { return deliver(.sharedResolved(number, .gone)) }
+                deliver(.sharedResolved(number, .post(subject: subject, nick: found.nick, date: found.date)))
+            }
+        case let .info(number, path):
+            guard name == "wired.file.info" else { return }
+            resolutions[transaction] = nil
+            deliver(.sharedResolved(number, Session.detail(of: fileEntry(message, path: path))))
+        case let .listing(number, path, found):
+            if name == "wired.file.file_list", let listed = message.string(forField: "wired.file.path"), listed == path {
+                resolutions[transaction] = .listing(number: number, path: path, found: fileEntry(message, path: listed))
+            } else if name == "wired.file.file_list.done" {
+                resolutions[transaction] = nil
+                deliver(.sharedResolved(number, found.map(Session.detail(of:)) ?? .gone))
+            }
+        }
+    }
+
+    private func resolutionFailed(_ resolution: Resolution, error: String) {
+        let number: Int
+        switch resolution {
+        case .threads(let value, _, _, _, _), .posts(let value, _, _, _), .listing(let value, _, _): number = value
+        case let .info(value, path):
+            // An account may list a folder without the right to get information: the folder says it.
+            if error == "wired.error.permission_denied" {
+                let name = Format.lastComponent(path)
+                let folder = String(path.dropLast(name.count))
+                ask("wired.file.list_directory", [("wired.file.path", folder.count > 1 ? String(folder.dropLast()) : "/")],
+                    .listing(number: value, path: path, found: nil))
+                return
+            }
+            number = value
+        }
+        if error == "wired.error.permission_denied" {
+            deliver(.sharedResolved(number, .notAllowed))
+        } else if error.hasSuffix("_not_found") {
+            deliver(.sharedResolved(number, .gone))
+        }
+    }
+
+    private static func detail(of entry: FileEntry) -> SharedDetail {
+        entry.kind.isFolder ? .folder(items: entry.itemCount) : .file(size: entry.size)
     }
 
     /// Reports the progress of a transfer to the engine; may be called from any thread.

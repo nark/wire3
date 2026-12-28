@@ -27,6 +27,10 @@ final class Client {
             session.transfers.downloadDirectory = downloads
         }
         engine.nickRule = .shared
+        engine.linkRule = .shared
+        // A link given outside Wired names this server, and its port when it is not the usual one.
+        let host = account.host.contains(":") ? "[\(account.host)]" : account.host
+        engine.linkServer = account.port == Wired.wiredPort ? host : "\(host):\(account.port)"
         engine.onRequest = { [weak self] request in self?.handle(request) }
     }
 

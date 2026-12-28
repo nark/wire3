@@ -31,6 +31,13 @@ public enum Command: Equatable {
     case put(local: String, remote: String?)
     case transfers
     case cancel(String?)
+    /// Chat about a thread, a post, a file or a folder: say its title and its link in a chat or a
+    /// private message. `place` is `#room` or `@nick`.
+    case chatAbout(item: String?, place: String?, comment: String?)
+    /// Print the link of something, with the server in it.
+    case link(String?)
+    /// Open something shared: by its number, or by a link; `download` gets a file.
+    case open(String?, download: Bool)
     case window(String)
     case nextMention
     case nextWindow
@@ -95,6 +102,11 @@ public enum CommandParser {
         CommandHelp(name: "transfers", aliases: [], usage: "/transfers", summary: "List the transfers of this session"),
         CommandHelp(name: "cancel", aliases: [], usage: "/cancel [number, file name or all]",
                     summary: "Stop a transfer, running or waiting; what is done is kept, to be resumed"),
+        CommandHelp(name: "chat", aliases: [], usage: "/chat [what] [| #room or @nick] [| comment]",
+                    summary: "Chat about a thread, a post, a file or a folder: its title and link are said, nothing is copied"),
+        CommandHelp(name: "link", aliases: [], usage: "/link [what]", summary: "Print the link of a thread, a post, a file or a folder"),
+        CommandHelp(name: "open", aliases: [], usage: "/open [number or link] [get]",
+                    summary: "Open what was shared: the thread in the boards, the file in the files; get downloads it (also Ctrl-O)"),
         CommandHelp(name: "win", aliases: ["w", "view"], usage: "/win <number or name>", summary: "Show another view (also Alt-1..9, Ctrl-N, Ctrl-P)"),
         CommandHelp(name: "mention", aliases: ["mentions"], usage: "/mention", summary: "Go to the next message that names you (also Ctrl-G)"),
         CommandHelp(name: "next", aliases: [], usage: "/next", summary: "Show the next view"),
@@ -209,6 +221,28 @@ public enum CommandParser {
             return .command(.put(local: local, remote: remainder.isEmpty ? nil : unquote(remainder)))
         case "transfers": return .command(.transfers)
         case "cancel": return .command(.cancel(argument.map(unquote)))
+        case "chat":
+            let parts = rest.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map { trim(String($0)) }
+            let item = parts[0].isEmpty ? nil : unquote(parts[0])
+            var place: String?
+            var comment: String?
+            if parts.count == 3 {
+                place = parts[1]
+                comment = parts[2]
+            } else if parts.count == 2 {
+                // Two parts: a room or a person, or else what to say. A comment that begins with # or @
+                // takes the three parts: /chat 3 || @Ana look.
+                if parts[1].hasPrefix("#") || parts[1].hasPrefix("@") { place = parts[1] } else { comment = parts[1] }
+            }
+            return .command(.chatAbout(item: item, place: place?.isEmpty == true ? nil : place,
+                                       comment: comment?.isEmpty == true ? nil : comment))
+        case "link": return .command(.link(argument.map(unquote)))
+        case "open":
+            let (first, remainder) = firstArgument(rest)
+            let download = ["get", "download"].contains(remainder.lowercased())
+            if first?.lowercased() == "get" && remainder.isEmpty { return .command(.open(nil, download: true)) }
+            guard remainder.isEmpty || download else { return usage }
+            return .command(.open(first, download: download))
         default:
             return nil
         }

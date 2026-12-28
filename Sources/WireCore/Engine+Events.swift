@@ -197,7 +197,7 @@ extension Engine {
             info(changed ? "\(clean(nick)) changed the topic to: \(topic)" : "Topic: \(topic) (set by \(clean(nick)))", to: buffer(.chat(chat)))
         case .say(let chat, let userID, let text, let files):
             guard rooms[chat] != nil else { return true }
-            say(textLines(Attachment.joining(files, to: text), kind: .say), in: chat, by: userID, text: text)
+            say(talkLines(text, files: files), in: chat, by: userID, text: text)
         case .action(let chat, let userID, let text, let files):
             guard rooms[chat] != nil else { return true }
             say([Line(.action, Attachment.joining(files, to: text))], in: chat, by: userID, text: text)
@@ -205,7 +205,7 @@ extension Engine {
             let user = self.user(id: userID)
             let name = user?.nick ?? "user \(userID)"
             let target = buffer(.conversation(name))
-            for line in textLines(Attachment.joining(files, to: text), kind: .say) {
+            for line in talkLines(text, files: files) {
                 var line = line
                 line.nick = name
                 line.tint = user?.tint ?? .plain
@@ -247,13 +247,18 @@ extension Engine {
             pendingThreads = []
             let board = requestedBoard ?? threads.first?.board ?? ""
             boardsPage = .threads(board)
+            // Written under the list, which would otherwise wipe it out.
+            var missing: String?
             if let wanted = threadToOpen {
                 threadToOpen = nil
-                if let thread = threads.first(where: { $0.id == wanted }) {
+                let shared = openingShared
+                openingShared = false
+                if let thread = threads.first(where: { $0.id.uppercased() == wanted.uppercased() }) {
                     openThread(thread)
                     return true
                 }
-                fail("The thread that names you is not on this board any more.")
+                missing = shared ? "This post no longer exists." : "The thread that names you is not on this board any more."
+                postToReveal = nil
             }
             var lines = [Line(.heading, "Board: \(board)")]
             if threads.isEmpty { lines.append(Line(.text, "  (no thread)")) }
@@ -266,6 +271,7 @@ extension Engine {
             lines.append(Line(.text, ""))
             lines.append(Line(.text, "Type a number to read a thread; /post \(board) | subject | text starts one; /boards goes back."))
             page(buffer(.boards), lines)
+            if let missing { fail(missing, to: buffer(.boards)) }
         case .thread(let id, let text, let files):
             guard currentThread?.id == id else { return true }
             pendingThreadText = text
@@ -317,12 +323,20 @@ extension Engine {
         isReadingAgain = false
         boardsPage = .thread(thread.id)
         var named: [Int] = []
-        func heading(_ nick: String, _ date: Date?, _ text: String) -> Line {
+        var revealed: Int?
+        var number = 0
+        // Each post has a number, for /chat and /link: the first is the thread.
+        func heading(_ nick: String, _ date: Date?, _ text: String, id: String?) -> Line {
             let nick = clean(nick)
-            var line = Line(.heading, "\(nick), \(dateText(date))", names: postNamesUser(text, by: nick))
+            number += 1
+            var line = Line(.heading, "\(number)  \(nick), \(dateText(date))", names: postNamesUser(text, by: nick))
             if line.names {
                 line.mention = newMentionID()
                 named.append(lastMentionID)
+            }
+            if let id, let wanted = postToReveal, id.uppercased() == wanted.uppercased() {
+                if line.mention == nil { line.mention = newMentionID() }
+                revealed = line.mention
             }
             return line
         }
@@ -330,16 +344,18 @@ extension Engine {
         var lines = [Line(.heading, thread.subject)]
         lines.append(Line(.text, "Board: \(thread.board)"))
         lines.append(Line(.text, ""))
-        lines.append(heading(thread.nick, thread.date, thread.subject + "\n" + (pendingThreadText ?? "")))
+        lines.append(heading(thread.nick, thread.date, thread.subject + "\n" + (pendingThreadText ?? ""), id: nil))
         lines.append(contentsOf: textLines(Attachment.joining(pendingThreadFiles, to: pendingThreadText ?? ""), indent: "  "))
         for post in pendingPosts {
             lines.append(Line(.text, ""))
-            lines.append(heading(post.nick, post.date, post.text))
+            lines.append(heading(post.nick, post.date, post.text, id: post.id))
             lines.append(contentsOf: textLines(Attachment.joining(post.files, to: post.text), indent: "  "))
         }
         lines.append(Line(.text, ""))
-        lines.append(Line(.text, "/reply <text> answers; /threads goes back to the list."))
+        lines.append(Line(.text, "/reply <text> answers; /chat [number] talks about the thread or a post; /threads goes back to the list."))
         threadWriters = [thread.nick] + pendingPosts.map { clean($0.nick) }
+        shownPosts = [nil] + pendingPosts.map { $0.id }
+        postToReveal = nil
         pendingThreadText = nil
         pendingThreadFiles = []
         pendingPosts = []
@@ -351,6 +367,7 @@ extension Engine {
         target.scroll = scroll
         for id in named.suffix(unseen) { remember(id, at: .line(target)) }
         if let wanted = threadToReveal, wanted.id == thread.id { target.reveal = named.suffix(wanted.count).first }
+        if let revealed { target.reveal = revealed }
         threadToReveal = nil
         if current === target { mentions.removeAll { $0.isThread(thread.id) } }
     }
@@ -412,7 +429,9 @@ extension Engine {
             lines.append(Line(.text, ""))
             let room = available >= 1024 ? "\(Format.bytes(available)) available. " : ""
             lines.append(Line(.text, "\(room)Type a number to open; /get <number> downloads; /cd .. goes up; /put <local file> uploads here."))
+            let pointed = revealFile(in: &lines)
             page(buffer(.files), lines)
+            if let pointed { info(pointed, to: buffer(.files)) }
         case .fileFound(let number, let entry):
             if number == lastSearch, pendingSearch != nil { pendingEntries.append(entry) }
         case .searchDone(let number, let limit):
@@ -429,6 +448,8 @@ extension Engine {
             fail("Server error: \(short)" + (detail.isEmpty || detail == name ? "" : " (\(detail))"))
         case .transfer(let progress):
             receive(progress)
+        case .sharedResolved(let number, let detail):
+            receiveShared(number, detail)
         default:
             return false
         }

@@ -155,7 +155,7 @@ final class MentionTests: XCTestCase {
         XCTAssertEqual(harness.requests, [.getThread(id: "T1")])
         harness.receiveThread(text: "me, what do you think?")
         XCTAssertEqual(harness.engine.current.kind, .boards)
-        XCTAssertEqual(harness.engine.current.lines.filter { $0.names }.map { $0.text }, ["Ada, unknown date"])
+        XCTAssertEqual(harness.engine.current.lines.filter { $0.names }.map { $0.text }, ["1  Ada, unknown date"])
         XCTAssertNotNil(harness.engine.current.reveal)
         XCTAssertEqual(harness.engine.unseenMentionCount, 0)
     }
@@ -186,7 +186,7 @@ final class MentionTests: XCTestCase {
         harness.receiveThread(posts: posts)
         let rows = screen(harness, height: 14).grid.textRows()
         XCTAssertTrue(rows.contains { $0.contains("ask me") }, "\(rows)")
-        XCTAssertTrue(rows.contains { $0.hasPrefix("@ == Bip") }, "\(rows)")
+        XCTAssertTrue(rows.contains { $0.hasPrefix("@ == 22  Bip") }, "\(rows)")
         XCTAssertFalse(rows.contains { $0.contains("long ago") })
     }
 
@@ -206,7 +206,7 @@ final class MentionTests: XCTestCase {
         harness.receiveThread(posts: posts + [Post(nick: "Bip", text: "me"), Post(nick: "Ana", text: "ok")])
         XCTAssertEqual(harness.engine.unseenMentionCount, 1)
         harness.type("/mention")
-        XCTAssertTrue(screen(harness).grid.textRows().contains { $0.hasPrefix("@ == Bip") })
+        XCTAssertTrue(screen(harness).grid.textRows().contains { $0.hasPrefix("@ == 22  Bip") })
     }
 
     func testAThreadLeftOpenIsSeenWhenTheBoardsAreShownAgain() {

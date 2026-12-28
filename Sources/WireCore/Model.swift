@@ -91,13 +91,16 @@ public struct ThreadSummary: Equatable {
 }
 
 public struct Post: Equatable {
+    /// The uuid of the post, when the server says it.
+    public var id: String?
     public var nick: String
     public var date: Date?
     public var text: String
     /// The names of the files attached.
     public var files: [String]
 
-    public init(nick: String, date: Date? = nil, text: String, files: [String] = []) {
+    public init(id: String? = nil, nick: String, date: Date? = nil, text: String, files: [String] = []) {
+        self.id = id
         self.files = files
         self.nick = nick
         self.date = date
@@ -295,6 +298,8 @@ public enum ServerEvent: Equatable {
 
     case error(name: String, text: String)
     case transfer(TransferProgress)
+    /// What the server says of the shared thing of that number.
+    case sharedResolved(Int, SharedDetail)
 }
 
 /// What the engine asks the network side, or the application, to do.
@@ -320,6 +325,8 @@ public enum Request: Equatable {
     case search(Int, query: String, folder: String?)
     case getFileInfo(String)
     case getUserInfo(UInt32)
+    /// Asks the server about a shared thing, for its number; answered by `sharedResolved`.
+    case resolveShared(Int, SharedLink.Target)
     case download(remote: String, local: String?, size: UInt64?)
     case upload(local: String, remoteDirectory: String)
     case cancelTransfer(Int)
