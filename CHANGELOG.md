@@ -2,6 +2,15 @@
 
 All notable changes to wire are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+## [3.0-beta.31+58] - 2026-12-29
+
+### Documentation
+- Notes of 3.0 beta 31 ([`475a3ce`](https://github.com/nark/wire3/commit/475a3ce83afd9a86cda4dce5b965d909dd744af2))
+
+
+### Features
+- Chat about a thread, a post, a file or a folder ([`cbf100a`](https://github.com/nark/wire3/commit/cbf100a225a096a3855255c867e19c0c4bf380a2))
+
 ## [3.0-beta.29+56] - 2026-12-27
 
 ### Bug Fixes
