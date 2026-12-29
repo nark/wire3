@@ -17,8 +17,7 @@ let package = Package(
         .executable(name: "wire", targets: ["wire"])
     ],
     dependencies: [
-        // Local checkout of feat/shared-links, for WiredLink: put back the GitHub main branch before a release.
-        .package(path: "../WiredSwift")
+        .package(url: "https://github.com/nark/WiredSwift", .branch("main"))
     ],
     targets: [
         // Everything that needs neither a terminal nor a network: parsing, editing,
