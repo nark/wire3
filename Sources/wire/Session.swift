@@ -506,42 +506,6 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
         return formatter.string(from: date)
     }
 
-    private func fileDetails(_ message: P7Message) -> Details {
-        let path = message.string(forField: "wired.file.path") ?? ""
-        let kind = Session.fileKind(message.enumeration(forField: "wired.file.type"))
-        var rows: [(String, String)] = [("Path", path), ("Kind", kind.label)]
-        if kind.isFolder {
-            if let count = message.uint32(forField: "wired.file.directory_count") { rows.append(("Items", "\(count)")) }
-        } else if let size = message.uint64(forField: "wired.file.data_size") {
-            rows.append(("Size", "\(Format.bytes(size)) (\(size) bytes)"))
-        }
-        if let created = dateText(message.date(forField: "wired.file.creation_time")) { rows.append(("Created", created)) }
-        if let modified = dateText(message.date(forField: "wired.file.modification_time")) { rows.append(("Modified", modified)) }
-        if let comment = message.string(forField: "wired.file.comment"), !comment.isEmpty { rows.append(("Comment", comment)) }
-        if let owner = message.string(forField: "wired.file.owner"), !owner.isEmpty { rows.append(("Owner", owner)) }
-        if let group = message.string(forField: "wired.file.group"), !group.isEmpty { rows.append(("Group", group)) }
-        return Details(title: "File information", rows: rows)
-    }
-
-    private func userDetails(_ message: P7Message) -> Details {
-        var rows: [(String, String)] = []
-        if let nick = message.string(forField: "wired.user.nick") { rows.append(("Nick", nick)) }
-        if let status = message.string(forField: "wired.user.status"), !status.isEmpty { rows.append(("Status", status)) }
-        if let login = message.string(forField: "wired.user.login") { rows.append(("Login", login)) }
-        if let ip = message.string(forField: "wired.user.ip"), !ip.isEmpty { rows.append(("Address", ip)) }
-        if let host = message.string(forField: "wired.user.host"), !host.isEmpty { rows.append(("Host", host)) }
-        let application = [message.string(forField: "wired.info.application.name"),
-                           message.string(forField: "wired.info.application.version")].compactMap { $0 }.joined(separator: " ")
-        if !application.isEmpty { rows.append(("Client", application)) }
-        let system = [message.string(forField: "wired.info.os.name"), message.string(forField: "wired.info.os.version"),
-                      message.string(forField: "wired.info.arch")].compactMap { $0 }.joined(separator: " ")
-        if !system.isEmpty { rows.append(("System", system)) }
-        if let cipher = message.string(forField: "wired.user.cipher.name"), !cipher.isEmpty { rows.append(("Cipher", cipher)) }
-        if let login = dateText(message.date(forField: "wired.user.login_time")) { rows.append(("Connected", login)) }
-        if let idle = dateText(message.date(forField: "wired.user.idle_time")) { rows.append(("Last active", idle)) }
-        return Details(title: "User information", rows: rows)
-    }
-
     // MARK: Requests of the engine
 
     /// Sends what the engine asks for. Returns false for a request that is not the
@@ -713,4 +677,44 @@ final class Session: NSObject, ConnectionDelegate, ClientInfoDelegate {
     }
 
     var protocolSpec: P7Spec { spec }
+}
+
+// MARK: Details of files and users
+
+private extension Session {
+    func fileDetails(_ message: P7Message) -> Details {
+        let path = message.string(forField: "wired.file.path") ?? ""
+        let kind = Session.fileKind(message.enumeration(forField: "wired.file.type"))
+        var rows: [(String, String)] = [("Path", path), ("Kind", kind.label)]
+        if kind.isFolder {
+            if let count = message.uint32(forField: "wired.file.directory_count") { rows.append(("Items", "\(count)")) }
+        } else if let size = message.uint64(forField: "wired.file.data_size") {
+            rows.append(("Size", "\(Format.bytes(size)) (\(size) bytes)"))
+        }
+        if let created = dateText(message.date(forField: "wired.file.creation_time")) { rows.append(("Created", created)) }
+        if let modified = dateText(message.date(forField: "wired.file.modification_time")) { rows.append(("Modified", modified)) }
+        if let comment = message.string(forField: "wired.file.comment"), !comment.isEmpty { rows.append(("Comment", comment)) }
+        if let owner = message.string(forField: "wired.file.owner"), !owner.isEmpty { rows.append(("Owner", owner)) }
+        if let group = message.string(forField: "wired.file.group"), !group.isEmpty { rows.append(("Group", group)) }
+        return Details(title: "File information", rows: rows)
+    }
+
+    func userDetails(_ message: P7Message) -> Details {
+        var rows: [(String, String)] = []
+        if let nick = message.string(forField: "wired.user.nick") { rows.append(("Nick", nick)) }
+        if let status = message.string(forField: "wired.user.status"), !status.isEmpty { rows.append(("Status", status)) }
+        if let login = message.string(forField: "wired.user.login") { rows.append(("Login", login)) }
+        if let ip = message.string(forField: "wired.user.ip"), !ip.isEmpty { rows.append(("Address", ip)) }
+        if let host = message.string(forField: "wired.user.host"), !host.isEmpty { rows.append(("Host", host)) }
+        let application = [message.string(forField: "wired.info.application.name"),
+                           message.string(forField: "wired.info.application.version")].compactMap { $0 }.joined(separator: " ")
+        if !application.isEmpty { rows.append(("Client", application)) }
+        let system = [message.string(forField: "wired.info.os.name"), message.string(forField: "wired.info.os.version"),
+                      message.string(forField: "wired.info.arch")].compactMap { $0 }.joined(separator: " ")
+        if !system.isEmpty { rows.append(("System", system)) }
+        if let cipher = message.string(forField: "wired.user.cipher.name"), !cipher.isEmpty { rows.append(("Cipher", cipher)) }
+        if let login = dateText(message.date(forField: "wired.user.login_time")) { rows.append(("Connected", login)) }
+        if let idle = dateText(message.date(forField: "wired.user.idle_time")) { rows.append(("Last active", idle)) }
+        return Details(title: "User information", rows: rows)
+    }
 }
